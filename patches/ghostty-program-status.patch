@@ -1,0 +1,182 @@
+diff --git a/include/ghostty.h b/include/ghostty.h
+index 9a12b9cad80f9db18d0be58616be206acfb6d891..2ab556826baeecb9053cd6e28b33ec02c274e03c 100644
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -722,6 +722,11 @@ typedef enum {
+   GHOSTTY_PROMPT_TITLE_WINDOW,
+ } ghostty_action_prompt_title_e;
+ 
++// apprt.action.ProgramStatus.C
++typedef struct {
++  const char* report;
++} ghostty_action_program_status_s;
++
+ // apprt.action.Pwd.C
+ typedef struct {
+   const char* pwd;
+@@ -1016,6 +1021,7 @@ typedef enum {
+   GHOSTTY_ACTION_COPY_TITLE_TO_CLIPBOARD,
+   GHOSTTY_ACTION_MOVE_TAB_TO_NEW_WINDOW,
+   GHOSTTY_ACTION_RESIZE_WINDOW,
++  GHOSTTY_ACTION_PROGRAM_STATUS,
+ } ghostty_action_tag_e;
+ 
+ typedef union {
+@@ -1060,6 +1066,7 @@ typedef union {
+   ghostty_action_search_selected_s search_selected;
+   ghostty_action_readonly_e readonly;
+   ghostty_action_open_config_e open_config;
++  ghostty_action_program_status_s program_status;
+ } ghostty_action_u;
+ 
+ typedef struct {
+diff --git a/src/Surface.zig b/src/Surface.zig
+index 369bb2399ec84118545bbd043beac36a039b3417..855d8be2153f8db68070a6302fe484922ba8ff5b 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -1120,6 +1120,19 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
+             },
+         },
+ 
++        .program_status => |w| {
++            defer w.deinit();
++
++            const str = try self.alloc.dupeSentinel(u8, w.slice(), 0);
++            defer self.alloc.free(str);
++
++            _ = try self.rt_app.performAction(
++                .{ .surface = self },
++                .program_status,
++                .{ .report = str },
++            );
++        },
++
+         .pwd_change => |w| {
+             defer w.deinit();
+ 
+diff --git a/src/apprt/action.zig b/src/apprt/action.zig
+index 708898e768cc080539ee21cac0afcdf5869b105a..d9b6960aa29071ff2f50bd4cbe78a59bdd9d175c 100644
+--- a/src/apprt/action.zig
++++ b/src/apprt/action.zig
+@@ -364,6 +364,9 @@ pub const Action = union(Key) {
+     /// split or the window is fullscreen.
+     resize_window: ResizeWindow,
+ 
++    /// A program said what it is doing (OSC 7501).
++    program_status: ProgramStatus,
++
+     /// Sync with: ghostty_action_tag_e
+     pub const Key = enum(c_int) {
+         quit,
+@@ -436,6 +439,7 @@ pub const Action = union(Key) {
+         copy_title_to_clipboard,
+         move_tab_to_new_window,
+         resize_window,
++        program_status,
+ 
+         test "ghostty.h Action.Key" {
+             try lib.checkGhosttyHEnum(Key, "GHOSTTY_ACTION_");
+@@ -774,6 +778,30 @@ pub const SetTitle = struct {
+     }
+ };
+ 
++pub const ProgramStatus = struct {
++    /// The report's `key=value` pairs, as sent. The parser has validated
++    /// them, but the text in them is untrusted.
++    report: [:0]const u8,
++
++    // Sync with: ghostty_action_program_status_s
++    pub const C = extern struct {
++        report: [*:0]const u8,
++    };
++
++    pub fn cval(self: ProgramStatus) C {
++        return .{ .report = self.report.ptr };
++    }
++
++    pub fn format(
++        value: @This(),
++        comptime _: []const u8,
++        _: std.fmt.Options,
++        writer: *std.Io.Writer,
++    ) !void {
++        try writer.print("{s}{{ {s} }}", .{ @typeName(@This()), value.report });
++    }
++};
++
+ pub const Pwd = struct {
+     pwd: [:0]const u8,
+ 
+diff --git a/src/apprt/surface.zig b/src/apprt/surface.zig
+index 3b1a04d8a3c693dfcabd672e7639e2198ec662c9..bf7fab15e6f7b233a2c92ade334bd370515c867c 100644
+--- a/src/apprt/surface.zig
++++ b/src/apprt/surface.zig
+@@ -140,6 +140,9 @@ pub const Message = union(enum) {
+     /// Report the progress of an action using a GUI element
+     progress_report: terminal.osc.Command.ProgressReport,
+ 
++    /// A validated program status report (OSC 7501), as sent.
++    program_status: WriteReq,
++
+     /// A command has started in the shell, start a timer.
+     start_command,
+ 
+diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
+index 0f1ee50f76307899793eeada2c44333740bf4945..a58cc3ef71344e18fe0fb621844dc618f9e4d5fa 100644
+--- a/src/termio/stream_handler.zig
++++ b/src/termio/stream_handler.zig
+@@ -345,6 +345,7 @@ pub const StreamHandler = struct {
+             .report_pwd => try self.reportPwd(value.url),
+             .show_desktop_notification => try self.showDesktopNotification(value.title, value.body),
+             .progress_report => self.progressReport(value),
++            .program_status => self.programStatus(value),
+             .start_hyperlink => try self.startHyperlink(value.uri, value.id),
+             .clipboard_contents => try self.clipboardContents(value.kind, value.data),
+             .semantic_prompt => try self.semanticPrompt(value),
+@@ -385,7 +386,6 @@ pub const StreamHandler = struct {
+             .title_pop,
+             .kitty_dnd,
+             .osc_unknown,
+-            .program_status,
+             => {},
+         }
+     }
+@@ -942,6 +942,9 @@ pub const StreamHandler = struct {
+ 
+         // Clear the progress bar
+         self.progressReport(.{ .state = .remove });
++
++        // A full reset removes every program status record.
++        self.programStatusReport("state=clear");
+     }
+ 
+     /// Record a Kitty clipboard protocol session grant so future
+@@ -1943,6 +1946,28 @@ pub const StreamHandler = struct {
+         // the read() syscall.
+     }
+ 
++    /// Answer a program status query, or hand the report to the apprt.
++    fn programStatus(self: *StreamHandler, cmd: terminal.osc.Command.ProgramStatus) void {
++        const reply = "\x1b]7501;" ++ terminal.osc.program_status.query_reply;
++        switch (cmd) {
++            .query => |terminator| self.messageWriter(.{
++                .write_stable = switch (terminator) {
++                    .st => reply ++ "\x1b\\",
++                    .bel => reply ++ "\x07",
++                },
++            }),
++            .report => |report| self.programStatusReport(report.data),
++        }
++    }
++
++    fn programStatusReport(self: *StreamHandler, data: []const u8) void {
++        const req = apprt.surface.Message.WriteReq.init(self.alloc, data) catch |err| {
++            log.warn("error notifying surface of program status err={}", .{err});
++            return;
++        };
++        self.surfaceMessageWriter(.{ .program_status = req });
++    }
++
+     /// Display a GUI progress report.
+     fn progressReport(self: *StreamHandler, report: terminal.osc.Command.ProgressReport) void {
+         self.surfaceMessageWriter(.{ .progress_report = report });

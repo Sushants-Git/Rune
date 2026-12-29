@@ -38,6 +38,8 @@ if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
   echo "==> using Metal toolchain $TOOLCHAINS"
 fi
 
+# No Sentry: Rune never collects ghostty's crash reports, and its startup thread
+# can itself crash the app when several copies share the cache directory.
 echo "==> building libghostty ($MODE, $TARGET)"
 # Never leave a success stamp or obsolete slices/resources after a failed rebuild.
 rm -f "$GHOSTTY_DIR/zig-out/rune-build-info" "$GHOSTTY_DIR/zig-out/rune-build-checksums"
@@ -47,6 +49,7 @@ rm -rf "$GHOSTTY_DIR/macos/GhosttyKit.xcframework" "$GHOSTTY_DIR/zig-out/share"
   zig build \
     -Demit-xcframework=true \
     -Demit-macos-app=false \
+    -Dsentry=false \
     -Dxcframework-target="$TARGET" \
     -Doptimize="$MODE"
 )

@@ -2,26 +2,14 @@
 
 ## Version Decision
 
-Checked upstream on 2026-09-10. Keep `GHOSTTY_COMMIT` at
-`24f7fb983506469843c824f65e0c0f7cdf33661c` (2026-07-26).
-This is a development snapshot, not a stable release. The policy is to adopt
-the latest stable only when it advances this pin, never downgrade to stable.
+Checked upstream on 2026-12-29. `GHOSTTY_COMMIT` is
+`83fb95624b0439ee660c2679b43b38c8b63769cd`, the stable release `v1.4.0`.
+The policy is to adopt the latest stable when it advances the pin, and never to
+downgrade to one.
 
-Remote evidence:
-
-- `git ls-remote https://github.com/ghostty-org/ghostty.git HEAD 'refs/tags/v*'`
-  reported `v1.3.1` as the highest stable version tag.
-- Its annotated tag object is `22efb0be2bbea73e5339f5426fa3b20edabcaa11`,
-  dated 2026-03-13; its peeled commit is
-  `332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28`.
-- [GitHub's comparison](https://github.com/ghostty-org/ghostty/compare/332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28...24f7fb983506469843c824f65e0c0f7cdf33661c)
-  returned `status: ahead`, `ahead_by: 1481`, `behind_by: 0`, and the stable
-  commit as `merge_base_commit.sha`. Stable is an ancestor of the current pin.
-- Remote HEAD was `fde3449b348d8e36c0d52fd39bb33ea66744b958`. HEAD is not the
-  requested stable channel and was not selected.
-- `gh api repos/ghostty-org/ghostty/releases/latest` returned HTTP 404.
-  Therefore the decision uses the remote stable tags and tag-object API,
-  not an assumed GitHub Release or the local shallow history.
+GitHub's comparison of the previous pin (`24f7fb98`, a July snapshot) with
+`v1.4.0` returned `ahead_by: 1764`, `behind_by: 0`. Tags named `vt-*` are releases
+of `libghostty-vt`, a separate library, and are not candidates.
 
 Recheck ancestry before any future bump:
 
@@ -35,6 +23,19 @@ the pin. If stable is behind, retain the newer pin and record the evidence.
 If branches diverge, stop for a deliberate compatibility decision. A shallow
 checkout's failed `merge-base --is-ancestor` is not proof of divergence.
 
+## The Patch
+
+`v1.4.0` parses OSC 7501 but only `libghostty-vt` does anything with it.
+`patches/ghostty-program-status.patch` connects the parser to the embedding API:
+it answers the support query and passes each report to the host as
+`GHOSTTY_ACTION_PROGRAM_STATUS`. The equivalent upstream work is
+[#15587](https://github.com/ghostty-org/ghostty/pull/15587), open as of
+2026-12-29. Drop the patch once a stable release includes it.
+
+`fetch-ghostty.sh` applies every `patches/ghostty-*.patch` as one local commit on
+top of the pin, named after a hash of the patches. The provenance script checks
+that commit, so editing a patch makes the built framework stale.
+
 ## Build Contract
 
 `vendor/ghostty` is an ignored, clean, shallow Git checkout, not a submodule.
@@ -43,8 +44,8 @@ tags or full-history fallback, and checks it out detached. It refuses local
 source changes rather than resetting them. Build scripts always reconcile the
 checkout with the pin, even when its directory already exists.
 
-The pinned `build.zig.zon` requires Zig **0.16.0**. Rune enforces that exact
-version, not merely a minimum. Both workflows derive it from that file. Both
+The pinned `build.zig.zon` requires Zig **0.17.0**. Rune accepts that or a later
+0.17 patch release, as ghostty does. Both workflows derive it from that file. Both
 select Xcode identically and compute the same provenance before cache lookup.
 
 ```sh
@@ -94,6 +95,10 @@ record ships in `Rune.app/Contents/Resources/ghostty-build-info.txt`.
 Direct `swift build` bypasses these packaging checks. It is useful for quick
 Swift compilation but cannot certify the provenance of an existing binary.
 
+Sentry is compiled out (`-Dsentry=false`). Rune never collects ghostty's crash
+reports, and the reporter's startup thread segfaulted the app at launch when
+several copies shared its cache directory.
+
 ## C Boundary
 
 Use the pinned `include/ghostty.h` embedding API through `GhosttyKit`. This is
@@ -127,7 +132,14 @@ sites; do not dispatch borrowed action unions asynchronously. Re-audit these
 contracts when upgrading. No status-indicator sections or UI controller files
 were changed as part of this upkeep.
 
+The clipboard callbacks changed shape in 1.4. Rune serves text only, approves
+pastes and OSC 52 as before, and denies Kitty clipboard protocol requests that
+need confirming, because it has no prompt to confirm them with.
+
 ## Verification
+
+The runs below are for the July pin. See the pull request that moved Rune to
+`v1.4.0` for that one.
 
 The initial version check did not rebuild libghostty because no upgrade was
 selected. A subsequent explicitly authorized native rebuild and bundle run

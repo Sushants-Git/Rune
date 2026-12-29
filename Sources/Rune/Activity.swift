@@ -15,7 +15,8 @@ import Cocoa
 /// `attention`, for an agent holding a permission prompt open or ringing the
 /// bell. It didn't earn the distinction: for triage, "it's blocked on you" and
 /// "it finished and is waiting" are the same instruction — go to this one,
-/// nothing happens without you. A third colour to decode bought nothing.
+/// nothing happens without you. A third colour to decode bought nothing. What
+/// it wants is worth a *word*, though, and `Status.headline` carries it.
 ///
 /// There is deliberately no "a command is running" state either.
 ///
@@ -65,14 +66,17 @@ enum Activity: Comparable {
 
 /// An activity plus whatever the agent said about it, and when it started.
 ///
-/// The detail is what the agent's own session log says it's doing — "Running a
-/// command", "Editing Split.swift". See `AgentSession`.
+/// Both words come from the program itself. See `ProgramStatus`.
 ///
 /// Deliberately not `Equatable`: the two questions Rune asks of a pair of
 /// statuses are "which of these is louder" and "is this worth a redraw", and
 /// they have different answers. Conflating them into `==` invites the wrong one.
 struct Status {
     var activity: Activity = .idle
+    /// What to call this state when the activity's own label is too vague:
+    /// "needs approval" rather than "your turn".
+    var headline: String?
+    /// What the program said about it, in its own words and at any length.
     var detail: String?
     /// When this terminal entered this activity, for the elapsed-time readout.
     var since: Date = Date()
@@ -86,7 +90,7 @@ struct Status {
     /// Whether a change is worth redrawing chrome for. `since` deliberately
     /// isn't compared — it moves on its own and would force a redraw a second.
     func differs(from other: Status) -> Bool {
-        activity != other.activity || detail != other.detail
+        activity != other.activity || headline != other.headline || detail != other.detail
     }
 
     /// `working · 1m 20s` — the elapsed part, or nil for states where how long
@@ -153,8 +157,8 @@ final class ActivityBadge: NSView {
         // is a sentence, and a sentence in a badge truncates to nonsense and
         // squeezes the row's name out of the way to do it. Long details become
         // the tooltip and the row keeps the one-word version.
-        var text = label
-        if let detail = status.detail, detail.count <= Self.maximumDetail {
+        var text = status.headline ?? label
+        if status.headline == nil, let detail = status.detail, detail.count <= Self.maximumDetail {
             text = detail
         }
         if let elapsed = status.elapsedText() { text += " · \(elapsed)" }

@@ -22,6 +22,7 @@ on:
     # invalidate the key automatically at the next warm or release run.
     paths:
       - GHOSTTY_COMMIT
+      - patches/**
       - scripts/build-libghostty.sh
       - scripts/fetch-ghostty.sh
       - scripts/ghostty-provenance.sh

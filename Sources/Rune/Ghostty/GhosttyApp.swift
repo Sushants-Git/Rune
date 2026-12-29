@@ -421,6 +421,16 @@ final class GhosttyApp {
                 body: notification.body.map { String(cString: $0) })
             return true
 
+        case GHOSTTY_ACTION_PROGRAM_STATUS:
+            // OSC 7501: a program saying what it is doing. See `ProgramStatus`.
+            guard let report = action.action.program_status.report else { return false }
+            view(for: surface)?.programReported(String(cString: report))
+            return true
+
+        case GHOSTTY_ACTION_COMMAND_FINISHED:
+            view(for: surface)?.commandFinished()
+            return true
+
         case GHOSTTY_ACTION_RING_BELL:
             // The cruder version of the same thing, for agents that only ring.
             view(for: surface)?.ringBell()
@@ -497,10 +507,18 @@ private func runeCloseSurface(_ userdata: UnsafeMutableRawPointer?, _ processAli
 private func runeReadClipboard(
     _ userdata: UnsafeMutableRawPointer?,
     _ location: ghostty_clipboard_e,
-    _ state: UnsafeMutableRawPointer?
-) -> Bool {
-    guard let userdata else { return false }
+    _ state: UnsafeMutableRawPointer?,
+    _ mimes: UnsafePointer<UnsafePointer<CChar>?>?,
+    _ mimesLen: Int,
+    _ list: Bool
+) -> ghostty_clipboard_read_result_e {
+    guard let userdata else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
     let view = Unmanaged<GhosttySurfaceView>.fromOpaque(userdata).takeUnretainedValue()
+    // Rune's clipboard is text, whichever spelling of it was asked for.
+    let mime = (0..<mimesLen).lazy
+        .compactMap { mimes?[$0].map { String(cString: $0) } }
+        .first { $0.hasPrefix("text/plain") }
+    guard let mime else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
     // libghostty's request token: opaque to us, never read or written through
     // here, and handed straight back to the call that completes the request.
     // Carrying it onto the main actor is safe in a way the compiler can't see.
@@ -509,35 +527,63 @@ private func runeReadClipboard(
     // handed back before this returns, and it asks on the thread driving the
     // surface — the main one. Same bargain as runeAction below.
     return MainActor.assumeIsolated {
-        guard let surface = view.surface else { return false }
+        guard let surface = view.surface else { return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED }
 
         let pasteboard: NSPasteboard = location == GHOSTTY_CLIPBOARD_STANDARD
             ? .general
             : .init(name: .find)
-        let str = pasteboard.string(forType: .string) ?? ""
-
-        str.withCString { ptr in
-            ghostty_surface_complete_clipboard_request(surface, ptr, state, false)
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else {
+            return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
         }
-        return true
+
+        mime.withCString { mime in
+            text.withCString { data in
+                var content = ghostty_clipboard_content_s(
+                    mime: mime, data: data, len: text.utf8.count)
+                withUnsafePointer(to: &content) { contents in
+                    var complete = ghostty_clipboard_complete_s()
+                    complete.contents = contents
+                    complete.contents_len = 1
+                    ghostty_surface_complete_clipboard_request(surface, &complete, state)
+                }
+            }
+        }
+        return GHOSTTY_CLIPBOARD_READ_STARTED
     }
 }
 
 private func runeConfirmReadClipboard(
     _ userdata: UnsafeMutableRawPointer?,
-    _ string: UnsafePointer<CChar>?,
+    _ confirm: UnsafePointer<ghostty_clipboard_confirm_s>?,
     _ state: UnsafeMutableRawPointer?,
     _ request: ghostty_clipboard_request_e
 ) {
-    // Rune trusts the clipboard; a confirmation UI can come later.
-    guard let userdata, let string else { return }
+    guard let userdata else { return }
     let view = Unmanaged<GhosttySurfaceView>.fromOpaque(userdata).takeUnretainedValue()
     // Both belong to libghostty and outlive this call; see runeReadClipboard.
     nonisolated(unsafe) let token = state
-    nonisolated(unsafe) let text = string
+    nonisolated(unsafe) let confirm = confirm
     MainActor.assumeIsolated {
         guard let surface = view.surface else { return }
-        ghostty_surface_complete_clipboard_request(surface, text, token, true)
+        // Rune trusts a paste and OSC 52; a confirmation UI can come later.
+        // Until it does, nobody can agree to a program reading or writing the
+        // clipboard over Kitty's protocol, so the answer to that is no.
+        let trusted = [
+            GHOSTTY_CLIPBOARD_REQUEST_PASTE,
+            GHOSTTY_CLIPBOARD_REQUEST_OSC_52_READ,
+            GHOSTTY_CLIPBOARD_REQUEST_OSC_52_WRITE,
+        ].contains(request)
+        guard trusted, let confirm = confirm?.pointee else {
+            ghostty_surface_deny_clipboard_request(surface, token)
+            return
+        }
+        var complete = ghostty_clipboard_complete_s()
+        complete.contents = confirm.contents
+        complete.contents_len = confirm.contents_len
+        complete.available = confirm.available
+        complete.available_len = confirm.available_len
+        complete.confirmed = true
+        ghostty_surface_complete_clipboard_request(surface, &complete, token)
     }
 }
 
@@ -558,7 +604,8 @@ private func runeWriteClipboard(
         guard let data = item.data else { continue }
         let mime = item.mime.map { String(cString: $0) } ?? "text/plain"
         if mime.hasPrefix("text/plain") {
-            text = String(cString: data)
+            text = String(
+                decoding: UnsafeRawBufferPointer(start: data, count: item.len), as: UTF8.self)
             break
         }
     }

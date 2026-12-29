@@ -231,15 +231,16 @@ Every row in `⌘K` says what that workspace is doing, in words:
 
 | | |
 | --- | --- |
-| *(nothing)* | a shell, or an agent that publishes no state |
-| `working` | the agent is mid-turn |
-| `your turn` | it has stopped, whether at its prompt or on a question it wants answered |
+| *(nothing)* | a shell, or a program that publishes no state |
+| `working` | mid-turn, or whatever it says it is doing |
+| `your turn` | it has stopped at its prompt |
+| `needs approval`, `has a question`, `needs sign-in` | it is blocked on you, and on what |
+| `failed` | it stopped on an error |
 
-Two states and silence, deliberately. There was a third, `needs you`, for an
-agent holding a permission prompt open or ringing the bell, and it didn't earn
-the distinction: "blocked on you" and "finished and waiting" are the same
-instruction, so a third colour to decode bought nothing. What it was stuck on
-survives as the detail beside the label.
+Two *colours* and silence, deliberately. There was a third, for an agent holding
+a permission prompt open, and it didn't earn the distinction: "blocked on you"
+and "finished and waiting" are the same instruction. The word beside the dot
+says which.
 
 There is deliberately **no "a command is running" state**. Rune had one, inferred
 from how recently libghostty asked for a frame, and it was always wrong: the
@@ -248,7 +249,35 @@ forever. Every focused terminal claimed to be running something for as long as
 it was open. Knowing a plain command is running needs shell integration
 (OSC 133), not a guess.
 
-An agent can also say so itself, **pushed rather than inferred**: OSC 9 and OSC 777 are the standard
+All of it is **pushed, not inferred**, over
+[OSC 7501](https://www.superlogical.com/rex/docs/build/program-status), the
+Program Status Protocol. Claude Code, Codex, opencode and pi each send it
+natively. A report arrives on the terminal it is about, the moment it is true,
+so there is nothing to match and nothing to poll. It isn't only for agents:
+
+```sh
+printf '\033]7501;state=working\033\\'; make; printf '\033]7501;state=done\033\\'
+```
+
+libghostty at Rune's pin predates the protocol, and upstream has it only in
+`libghostty-vt`, so `patches/ghostty-program-status.patch` adds the least that
+works: answer the support query, hand each report over as sent. The query
+matters, because Claude Code and pi stay silent unless it is answered.
+`ProgramStatus.swift` reads the reports and keeps the records.
+
+- **The root record speaks for the program**, unless a child is blocked. A child
+  that is merely working doesn't count, or a dev server left running in the
+  background would hold an agent at `working` for hours after it answered.
+- **Work ends with its command.** `working` and `blocked` go when the shell
+  reports the command finished, or when the process group that sent them is
+  gone, which covers one that was killed. `done` and `failed` stay until you
+  look.
+
+Rune used to rebuild all this from Codex's rollout logs, pi's session logs and
+opencode's database plus a plugin, matched to terminals by directory. That is
+gone. An agent too old to send OSC 7501 gets its icon and no indicator.
+
+For everything else, OSC 9 and OSC 777 are the standard
 "show a desktop notification" escape sequences; libghostty decodes them and
 hands Rune the title and body, so when an agent asks for you it says so
 directly, instantly, and at no cost. The body becomes the text on the ⌘K row —
@@ -264,26 +293,11 @@ Claude Code emits OSC 9 when its notification channel is set to `iterm2` or
 OSC 99, which this pinned libghostty doesn't decode; `terminal_bell` still
 works but carries no text.
 
-`working` and `your turn` come from what the agent publishes about itself:
+One file is still read. **Claude Code** keeps `~/.claude/sessions/<pid>.json`
+current for every live session. It has the session's *name*, which the protocol
+doesn't, and it is keyed by process id, so it still answers inside tmux. tmux
+swallows OSC 7501, so there the other agents show an icon and nothing more.
 
-- **Claude Code** keeps `~/.claude/sessions/<pid>.json` current for every live
-  session, with a `status` of `busy`, `idle` or `waiting` and a `waitingFor`
-  reason. It's keyed by **process id**, which is exactly what a terminal knows
-  about the program running in it — so there is no matching heuristic to get
-  wrong. Rune walks up the process tree from the pty's foreground group, since
-  running something from inside an agent puts a child in the foreground.
-- **Codex** has no equivalent and publishes nothing live except one thing: it
-  animates a braille spinner at the front of the terminal title for exactly as
-  long as it is generating. Rune reads that back. It sounds crude and it is the
-  most reliable signal Codex offers — the alternative,
-  `~/.codex/sessions/<date>/rollout-*.jsonl`, is written a whole turn at a time,
-  so a turn that ended without a closing record left the indicator stuck on
-  "your turn" through the entire answer. The log is still read, for the words
-  describing what Codex is doing; the title decides whether it's doing it. The
-  spinner stays visible in the title bar and the tab chip — that's the
-  terminal's own liveness, shown where it put it — and is stripped from the ⌘K
-  row, which is a list you read and filter while arrowing through it, and a
-  name that rewrites itself five times a second is a name you can't read.
 Two things sit between Rune and the program it is looking for, and both had to
 be dealt with before any of the above fires at all.
 
@@ -318,43 +332,16 @@ outer terminal, so whatever was set last stays for the life of the window. The
 pane's directory is the only live answer, so that wins whenever tmux is in play
 — and it tracks a `cd` inside a pane, which OSC 7 cannot.
 
-- **opencode** has a plugin API, and `rune install-opencode-hook` uses it.
-  opencode publishes `session.status` as `busy` or `idle` outright, so with the
-  hook installed the state is *stated* rather than reconstructed, and it lands
-  the moment it changes instead of on the next poll. A running tool names what
-  the turn is doing (`Running bash`). The hook writes
-  `~/.local/state/rune/opencode.json`; Rune reads that and nothing else.
-
-  Installing takes two steps and both are required — a file opencode can
-  import, and an entry in `plugin` naming it. Dropping the file in on its own
-  does nothing whatsoever, which is not obvious and cost an hour to find.
-
-  Without the hook Rune falls back to opencode's SQLite database at
-  `~/.local/share/opencode/opencode.db`, inferring a live turn from an
-  assistant message with no `time.completed`. That is right eventually and
-  wrong in between, which is the reason the hook exists.
-
-  Each entry records the server's pid, and Rune ignores entries whose server is
-  gone: opencode's server is *detached* — its parent is launchd — so it outlives
-  the terminal that started it, and a crashed one would otherwise leave a
-  "working" on screen with nothing behind it.
-
 An agent Rune can't read still gets its icon and no indicator: claiming to know
 what it's doing would be a guess, and a guess shown as fact is worse than
 silence.
-
-Matching on pid matters more than it sounds. Rune previously picked "the newest
-transcript in this directory", which is simply wrong once a directory has
-several sessions in it — this repo routinely has four, so panes showed each
-other's state.
 
 Rune does **not** ask libghostty for the rendered screen. `ghostty_surface_read_text`
 takes the same lock the IO thread holds while parsing output, so doing it under
 a busy agent stalled the main thread and made scrolling stutter.
 
-None of it runs on the main thread. `AgentMonitor` polls on a background queue
+Working out *which* agent is in a terminal doesn't run on the main thread. `AgentMonitor` polls on a background queue
 (~300µs per terminal); the main thread's whole share is one `tcgetpgrp` each.
-`AgentSession.swift` is the one file to touch when an agent changes format.
 
 The tab strip carries the same state as a dot, since a chip has no room for
 words; hovering one spells it out.
@@ -594,7 +581,7 @@ libghostty, and it reads your existing `~/.config/ghostty/config`.
 
 ## Building
 
-Requires macOS 13+, Zig 0.16.0 (`brew install zig`), and Xcode.
+Requires macOS 13+, Zig 0.17 (`brew install zig`), and Xcode.
 
 ```sh
 ./scripts/fetch-ghostty.sh      # clone the pinned ghostty checkout
@@ -646,7 +633,8 @@ Sources/Rune/
   Split.swift                 a tab's split tree: panes, dividers, focus
   TabBar.swift                the ⌘T strip, drawn inside the title bar
   Activity.swift              the states a terminal can be in, and how they read
-  AgentSession.swift          reads agent state from what each agent publishes
+  AgentSession.swift          works out which agent is in each terminal
+  ProgramStatus.swift         what each program says it is doing (OSC 7501)
   CLI.swift                   the same binary, run as the `rune` command
   AgentIcon.swift             agent detection + their marks, as inline SVG
   ProgramIcon.swift           the same for programs that aren't agents

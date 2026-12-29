@@ -1033,7 +1033,7 @@ private final class TabChip: NSView {
 
         // The tooltip is where the detail goes: there is no room for words in
         // a tab, and ⌘K is the place that spells it out.
-        let tip = [title, status.activity.label, status.detail].compactMap { $0 }
+        let tip = [title, status.headline ?? status.activity.label, status.detail].compactMap { $0 }
         toolTip = tip.joined(separator: " · ")
 
         let activeChanged = self.isActive != isActive

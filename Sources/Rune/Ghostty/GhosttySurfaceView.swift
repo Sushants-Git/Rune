@@ -143,7 +143,11 @@ final class GhosttySurfaceView: NSView, @MainActor NSTextInputClient {
 
     override func becomeFirstResponder() -> Bool {
         let result = super.becomeFirstResponder()
-        if result { setFocus(true) }
+        if result {
+            setFocus(true)
+            programStatus.acknowledge()
+            if refreshStatus() { onMetadataChange?() }
+        }
         return result
     }
 
@@ -401,7 +405,39 @@ final class GhosttySurfaceView: NSView, @MainActor NSTextInputClient {
             wantsAttention = false
             attentionText = nil
         }
+        // A program that was killed never got to say it stopped, and only a
+        // shell with integration says so for it.
+        if reporter > 0, killpg(reporter, 0) != 0, errno == ESRCH {
+            reporter = 0
+            programStatus.commandEnded()
+        }
         return refreshStatus()
+    }
+
+    /// What the programs in here say about themselves. Outranks everything
+    /// else, because nothing else is a statement.
+    private var programStatus = ProgramStatus()
+    /// The process group that last reported, to notice if it dies.
+    private var reporter: pid_t = 0
+
+    /// An OSC 7501 report. Pushed, so it lands without waiting for a poll.
+    func programReported(_ report: String) {
+        guard programStatus.apply(report) else { return }
+        reporter = foregroundPID
+        // Whatever rang before this is older news than this is.
+        wantsAttention = false
+        attentionText = nil
+        if refreshStatus() { onMetadataChange?() }
+    }
+
+    /// The shell is back at its prompt.
+    func commandFinished() {
+        programStatus.commandEnded()
+        // You watched it finish.
+        if window?.isKeyWindow == true, window?.firstResponder === self {
+            programStatus.acknowledge()
+        }
+        if refreshStatus() { onMetadataChange?() }
     }
 
     /// Recompute `status`. Returns true if it changed, so the caller can skip
@@ -414,6 +450,7 @@ final class GhosttySurfaceView: NSView, @MainActor NSTextInputClient {
         // agent that stays busy doesn't reset its timer every second.
         status = Status(
             activity: resolved.activity,
+            headline: resolved.headline,
             detail: resolved.detail,
             since: resolved.activity == status.activity ? status.since : Date())
         return true
@@ -425,6 +462,8 @@ final class GhosttySurfaceView: NSView, @MainActor NSTextInputClient {
     /// Nothing is inferred here — every state is either something the agent
     /// published or something it sent Rune directly.
     private func resolveStatus() -> Status {
+        if let status = programStatus.status { return status }
+
         // No agent in here, nothing to report. This guard comes first on
         // purpose: "your turn" is an agent's word, and a shell doesn't take
         // turns. A shell also rings the bell constantly — zsh does it for an
