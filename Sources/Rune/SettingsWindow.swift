@@ -451,12 +451,12 @@ final class SettingsWindowController: NSWindowController {
                     control: appearance),
                 SettingsRow(
                     title: "Highlight", symbol: "list.bullet.rectangle",
-                    caption: "What ⌘K, ⌘J and ⌘L pick a row out with: the bar down the "
-                        + "selected row, the prompt, the keys and what a search matched.",
+                    caption: "What ⌘K, ⌘J and ⌘L pick things out with: the selected row, "
+                        + "where you came from, and what a search matched.",
                     control: highlight),
                 SettingsRow(
                     title: "Accent", symbol: "paintpalette",
-                    caption: "The highlighted row, the active tab and the update pill.",
+                    caption: "The rename field and the update pill.",
                     control: accentRow),
                 SettingsRow(
                     title: "Backdrop", symbol: "square.stack.3d.down.right",

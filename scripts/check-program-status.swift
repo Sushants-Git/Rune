@@ -3,9 +3,10 @@
 // /tmp/check-program-status
 import Cocoa
 
-/// The one thing Activity.swift wants from the rest of the app.
+/// What Activity.swift wants from the rest of the app.
 enum PaletteStyle {
-    static func font(ofSize size: CGFloat) -> NSFont { .systemFont(ofSize: size) }
+    static let secondaryText = NSColor.gray
+    static func legible(_ color: NSColor) -> NSColor { color }
 }
 
 @main
@@ -28,27 +29,27 @@ struct CheckProgramStatus {
         }
 
         // Sequences recorded from the real agents.
-        expect(after("state=idle:app=codex"), .waiting, "your turn")
+        expect(after("state=idle:app=codex"), .waiting)
         expect(after("state=idle:app=codex", "state=working:app=codex"), .working)
-        expect(after("state=working:app=codex", "state=done:app=codex"), .waiting, "your turn")
+        expect(after("state=working:app=codex", "state=done:app=codex"), .waiting)
         expect(after("state=blocked:app=claude-code:kind=permission:msg=\(base64("trust this folder"))"),
-               .waiting, "needs approval", "trust this folder")
+               .blocked, "needs approval", "trust this folder")
         expect(after("state=blocked:app=claude-code", "state=clear"), nil)
-        expect(after("state=error:app=pi:msg=\(base64("no such model"))"), .waiting, "failed", "no such model")
-        expect(after("state=blocked:kind=question"), .waiting, "has a question")
-        expect(after("state=blocked:kind=auth"), .waiting, "needs sign-in")
-        expect(after("state=blocked:kind=later"), .waiting, "needs you")
+        expect(after("state=error:app=pi:msg=\(base64("no such model"))"), .failed, nil, "no such model")
+        expect(after("state=blocked:kind=question"), .blocked, "has a question")
+        expect(after("state=blocked:kind=auth"), .blocked, "needs sign-in")
+        expect(after("state=blocked:kind=later"), .blocked)
 
         // A report replaces its record whole.
         expect(after("state=working:msg=\(base64("Building"))"), .working, nil, "Building")
         expect(after("state=working:msg=\(base64("Building"))", "state=working"), .working)
 
         // Children: one stuck on you is news, one working is not.
-        expect(after("state=idle", "state=blocked:id=a:kind=permission"), .waiting, "needs approval")
-        expect(after("state=done", "state=working:id=server"), .waiting, "your turn")
+        expect(after("state=idle", "state=blocked:id=a:kind=permission"), .blocked, "needs approval")
+        expect(after("state=done", "state=working:id=server"), .waiting)
         expect(after("state=working:id=a", "state=done:id=b"), .working)
         expect(after("state=blocked:id=a/b", "state=blocked:id=ab", "state=clear:id=a", "state=clear:id=ab"), nil)
-        expect(after("state=blocked:id=ab", "state=clear:id=a"), .waiting, "needs you")
+        expect(after("state=blocked:id=ab", "state=clear:id=a"), .blocked)
 
         // Refused whole, leaving what was there.
         let long = String(repeating: "a", count: 2733)
@@ -74,16 +75,16 @@ struct CheckProgramStatus {
         expect(status, nil)
         status = after("state=done")
         status.acknowledge()
-        expect(status, .waiting, "your turn")
+        expect(status, .waiting)
         status.commandEnded()
-        expect(status, .waiting, "your turn")
+        expect(status, .waiting)
         status.acknowledge()
         expect(status, nil)
         status = after("state=done")
         status.commandEnded()
         status.apply("state=idle")
         status.acknowledge()
-        expect(status, .waiting, "your turn")
+        expect(status, .waiting)
 
         // Bounded: the least recently updated goes first.
         status = after("state=blocked:id=first")

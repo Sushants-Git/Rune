@@ -216,12 +216,8 @@ enum ClaudeSessionFile {
         case "busy":
             return State(activity: .working, detail: nil, name: name)
         case "waiting":
-            // Blocked on you rather than merely finished, but that's the same
-            // instruction either way, so it reads as "your turn" too. The
-            // difference survives in the detail: `waitingFor` says what it's
-            // stuck on, "dialog open" while it holds a permission prompt.
             let reason = object["waitingFor"] as? String
-            return State(activity: .waiting, detail: reason.map(phrase), name: name)
+            return State(activity: .blocked, detail: reason.flatMap(phrase), name: name)
         case "idle":
             return State(activity: .waiting, detail: nil, name: name)
         default:
@@ -229,11 +225,11 @@ enum ClaudeSessionFile {
         }
     }
 
-    /// Claude's reasons are written for a log, not for a row.
-    private static func phrase(_ reason: String) -> String {
+    /// Claude's reasons are written for a log, and the common ones say no more
+    /// than "needs you" already does.
+    private static func phrase(_ reason: String) -> String? {
         switch reason {
-        case "dialog open": "answer it"
-        case "input": "wants input"
+        case "dialog open", "input": nil
         default: reason
         }
     }

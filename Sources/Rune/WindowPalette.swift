@@ -224,7 +224,7 @@ final class WindowPalette: NSView, OverlayPanel {
     private let onPreview: (Int, Int?) -> Void
     private let onCancel: () -> Void
 
-    private static let cornerRadius: CGFloat = 8
+    private static let cornerRadius = SwitcherPalette.cornerRadius
     /// The same numbers ⌘K uses. `PaletteRow` works its own padding out from
     /// them, so a panel with a different width or a different scroll inset gets
     /// rows whose contents sit slightly wrong — which is most of why this
@@ -404,14 +404,11 @@ final class WindowPalette: NSView, OverlayPanel {
             footerDivider.topAnchor.constraint(equalTo: scrollView.bottomAnchor),
             footerDivider.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             footerDivider.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
-            hints.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: 9),
-            hints.trailingAnchor.constraint(
-                equalTo: panel.trailingAnchor, constant: -SwitcherPalette.contentInset),
             hints.leadingAnchor.constraint(
                 greaterThanOrEqualTo: panel.leadingAnchor,
                 constant: SwitcherPalette.contentInset),
-            hints.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -9),
         ])
+        PaletteFooter.attach(to: panel, under: footerDivider, hints: hints)
 
         let current = items.firstIndex(where: \.isCurrent) ?? 0
         tableView.selectRowIndexes(IndexSet(integer: current), byExtendingSelection: false)

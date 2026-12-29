@@ -66,33 +66,31 @@ enum PaletteStyle {
     /// next ⌘K picks up a change without anything having to be told about it —
     /// the panel is built fresh on every open.
     @MainActor static var background: NSColor {
-        // The terminal's own colour, so the pickers read as part of the
-        // terminal rather than a sheet of system glass laid over it. Only when
-        // it agrees with `isLight` — a forced light panel over a dark theme
-        // still needs a light ground.
+        // The terminal's own colour, lifted a step so the panel reads as a
+        // sheet in front of it. Only when it agrees with `isLight` — a forced
+        // light panel over a dark theme still needs a light ground.
         if let terminal = (NSApp.delegate as? AppDelegate)?.ghostty?.backgroundColor,
            terminal.isLight == isLight {
-            return terminal.withAlphaComponent(1)
+            let lifted = terminal.blended(withFraction: isLight ? 0.5 : 0.07, of: .white)
+            return (lifted ?? terminal).withAlphaComponent(1)
         }
         return isLight ? NSColor(white: 0.98, alpha: 1) : Settings.Defaults.panelBackground
     }
 
-    /// The pickers' one colour: the prompt, the keys in the footer, the mark
-    /// on the row you came from, and what a search matched.
+    /// The pickers' one colour: the caret, the mark on the row you came from,
+    /// and what a search matched.
     @MainActor static var accent: NSColor { Settings.shared.highlight.tint(light: isLight) }
 
-    /// The star on a pinned row.
-    @MainActor static var star: NSColor {
-        isLight
-            ? NSColor(srgbRed: 0.604, green: 0.404, blue: 0, alpha: 1)
-            : NSColor(srgbRed: 0.898, green: 0.753, blue: 0.482, alpha: 1)
+    /// The system face. The pickers are a Mac panel over a terminal, not more
+    /// terminal, and names and sentences read faster in it.
+    static func font(ofSize size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        .systemFont(ofSize: size, weight: weight)
     }
 
-    /// Every picker is set in the system monospace, a point smaller than the
-    /// proportional size it replaces: the pickers sit inside a terminal, and a
-    /// monospaced face at the same size reads a size larger.
-    static func font(ofSize size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
-        .monospacedSystemFont(ofSize: max(10, size - 1), weight: weight)
+    /// A status colour as text. The system colours are picked to be filled
+    /// with, and on a light panel their orange and green are too pale to read.
+    @MainActor static func legible(_ color: NSColor) -> NSColor {
+        isLight ? color.blended(withFraction: 0.42, of: .black) ?? color : color
     }
 
     /// Laid over the glass so the rows' contrast is a constant, not a function
@@ -100,10 +98,8 @@ enum PaletteStyle {
     @MainActor static var scrim: NSColor { .clear }
     @MainActor static var border: NSColor { ink(0.14, over: 0.10) }
     @MainActor static var divider: NSColor { ink(0.09, over: 0.07) }
-    /// The wash over the selected row, and the bar down its leading edge —
-    /// Settings ▸ Appearance ▸ Highlight.
+    /// The wash over the selected row — Settings ▸ Appearance ▸ Highlight.
     @MainActor static var selection: NSColor { Settings.shared.highlight.fill(light: isLight) }
-    @MainActor static var selectionBar: NSColor { Settings.shared.highlight.bar(light: isLight) }
 
     @MainActor static var primaryText: NSColor {
         isLight ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.96, alpha: 1)
@@ -123,6 +119,8 @@ enum PaletteStyle {
     }
     @MainActor static var chip: NSColor { ink(0.07, over: 0.07) }
     @MainActor static var chipEmphasised: NSColor { ink(0.13, over: 0.14) }
+    /// Under the footer, so the keys sit on a shelf of their own.
+    @MainActor static var footer: NSColor { ink(0.03, over: 0.03) }
 
     /// Ink of the right polarity: black over a light panel, white over a dark
     /// one. The two alphas are separate because the same number does not read
@@ -208,9 +206,11 @@ final class SwitcherPalette: NSView, OverlayPanel {
     private var scrollHeight: NSLayoutConstraint!
 
     static let width: CGFloat = 560
-    private static let rowHeight: CGFloat = 34
+    private static let rowHeight: CGFloat = 38
+    /// A row with a second line, for what a stopped agent said.
+    private static let tallRowHeight: CGFloat = 54
     private static let maxVisibleRows = 8
-    private static let cornerRadius: CGFloat = 8
+    static let cornerRadius: CGFloat = 12
 
     /// The live material behind the panel, and a fixed darkening on top of it.
     /// Split in two on purpose: the material is what makes it glass, the scrim
@@ -245,10 +245,11 @@ final class SwitcherPalette: NSView, OverlayPanel {
         ground.layer?.masksToBounds = true
         return ground
     }
-    /// Rows are inset from the panel edge so the selection pill has somewhere
-    /// to sit without touching the sides.
+    /// How far the selection pill is held off the panel's sides. The gap above
+    /// the first row is the same.
+    static let selectionInset: CGFloat = 6
     static let rowInset: CGFloat = 0
-    static let contentInset: CGFloat = 14
+    static let contentInset: CGFloat = 16
 
     init(
         items: @escaping () -> [PaletteItem],
@@ -320,10 +321,6 @@ final class SwitcherPalette: NSView, OverlayPanel {
             scrim.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
         ])
 
-        // No shadow. It was doing the job of a border — a grey haze spreading a
-        // third of the way across the window — and the panel already has an
-        // edge, a scrim and a background that differs from the terminal's. Three
-        // things saying "this is in front" is two too many.
         panel.layer?.masksToBounds = false
 
         // A big, bare field. No leading icon: the panel appearing *is* the
@@ -345,7 +342,7 @@ final class SwitcherPalette: NSView, OverlayPanel {
             ])
         panel.addSubview(searchField)
 
-        let prompt = PalettePrompt.make()
+        let prompt = SearchMark.make()
         panel.addSubview(prompt)
 
         grip.translatesAutoresizingMaskIntoConstraints = false
@@ -407,7 +404,7 @@ final class SwitcherPalette: NSView, OverlayPanel {
             searchField.topAnchor.constraint(equalTo: panel.topAnchor, constant: 16),
             prompt.leadingAnchor.constraint(
                 equalTo: panel.leadingAnchor, constant: Self.contentInset),
-            prompt.firstBaselineAnchor.constraint(equalTo: searchField.firstBaselineAnchor),
+            prompt.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
             searchField.leadingAnchor.constraint(equalTo: prompt.trailingAnchor, constant: 8),
             searchField.trailingAnchor.constraint(
                 equalTo: panel.trailingAnchor, constant: -Self.contentInset),
@@ -440,13 +437,10 @@ final class SwitcherPalette: NSView, OverlayPanel {
             footerDivider.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             footerDivider.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
 
-            hints.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: 9),
-            hints.trailingAnchor.constraint(
-                equalTo: panel.trailingAnchor, constant: -Self.contentInset),
             hints.leadingAnchor.constraint(
                 greaterThanOrEqualTo: panel.leadingAnchor, constant: Self.contentInset),
-            hints.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -9),
         ])
+        PaletteFooter.attach(to: panel, under: footerDivider, hints: hints)
 
         reloadRows(notifySize: false)
     }
@@ -454,11 +448,11 @@ final class SwitcherPalette: NSView, OverlayPanel {
     /// The list grows with the number of matches, up to a cap, so two open
     /// workspaces don't get a half-empty panel.
     private func updateHeight() {
-        let rows = min(max(filtered.count, 1), Self.maxVisibleRows)
+        let shown = filtered.prefix(Self.maxVisibleRows).map { height(of: items[$0]) }
         // Exactly the table's own height plus the scroll view's insets, so a
         // short list has nothing to scroll and no scroller appears over it —
         // and the gap above the first row matches the gap below the last.
-        scrollHeight.constant = CGFloat(rows) * Self.rowHeight + 12
+        scrollHeight.constant = max(shown.reduce(0, +), Self.rowHeight) + 12
 
         let fits = filtered.count <= Self.maxVisibleRows
         scrollView.hasVerticalScroller = !fits
@@ -651,7 +645,10 @@ final class SwitcherPalette: NSView, OverlayPanel {
 
         editingField = field
         window?.makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
+        let editor = field.currentEditor() as? NSTextView
+        // The shared field editor paints its own ground over the well's.
+        editor?.drawsBackground = false
+        editor?.selectAll(nil)
     }
 
     private static func editableField(in view: NSView) -> NSTextField? {
@@ -689,6 +686,22 @@ final class SwitcherPalette: NSView, OverlayPanel {
 extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int { filtered.count }
 
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        filtered[safe: row].flatMap { items[safe: $0] }.map(height(of:)) ?? Self.rowHeight
+    }
+
+    private func height(of item: PaletteItem) -> CGFloat {
+        Self.message(for: item) == nil ? Self.rowHeight : Self.tallRowHeight
+    }
+
+    /// What a stopped agent said, which is often enough to know whether it is
+    /// worth going there: "approve Bash: git push" can be answered by sight.
+    private static func message(for item: PaletteItem) -> String? {
+        guard item.status.activity.hasStopped, let detail = item.status.detail, !detail.isEmpty
+        else { return nil }
+        return detail.prefix(1).uppercased() + detail.dropFirst()
+    }
+
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         PaletteRowView()
     }
@@ -704,17 +717,18 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
         // over its trailing end. See `PaletteRow`.
         let stack = NSStackView()
         stack.orientation = .horizontal
-        stack.alignment = .centerY
+        // On one baseline: the name, the smaller path beside it, and the pin.
+        stack.alignment = index == editingIndex ? .centerY : .firstBaseline
         stack.spacing = 9
 
         // A pinned row is already at the top; the glyph says *why* it's there,
         // which is the difference between an order you chose and one you're
         // trying to account for.
         if item.isPinned {
-            let mark = NSTextField(labelWithString: "★")
-            mark.font = PaletteStyle.font(ofSize: 12)
-            mark.textColor = PaletteStyle.star
-            mark.setAccessibilityLabel("Pinned")
+            let mark = NSImageView()
+            mark.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")
+            mark.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+            mark.contentTintColor = PaletteStyle.tertiaryText
             mark.setContentHuggingPriority(.required, for: .horizontal)
             mark.setContentCompressionResistancePriority(.required, for: .horizontal)
             stack.addArrangedSubview(mark)
@@ -742,7 +756,7 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
             stack.addArrangedSubview(FieldWell(field: field))
         } else {
             let name = NSTextField(labelWithString: item.title)
-            name.font = PaletteStyle.font(ofSize: 13)
+            name.font = PaletteStyle.font(ofSize: 13, weight: .medium)
             name.textColor = PaletteStyle.primaryText
             name.lineBreakMode = .byTruncatingTail
             name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
@@ -804,13 +818,29 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
         // changed nothing on screen would be indistinguishable from a key that
         // does not work.
         if item.detachArmed {
-            cluster.addArrangedSubview(Chip(text: "← again to detach", emphasised: true))
+            cluster.addArrangedSubview(Chip(text: "Press ← again to detach", emphasised: true))
         }
         if item.isCurrent {
             cluster.addArrangedSubview(CurrentMark("The workspace you came from"))
         }
 
-        return PaletteRow(icon: icon, text: stack, cluster: cluster)
+        // The field gets the whole row: status can wait until the name is done.
+        if index == editingIndex {
+            return PaletteRow(icon: icon, text: stack, cluster: NSView())
+        }
+        guard let message = Self.message(for: item) else {
+            return PaletteRow(icon: icon, text: stack, cluster: cluster)
+        }
+        let said = NSTextField(labelWithString: message)
+        said.font = PaletteStyle.font(ofSize: 12)
+        said.textColor = PaletteStyle.secondaryText
+        said.lineBreakMode = .byTruncatingTail
+        said.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let lines = NSStackView(views: [stack, said])
+        lines.orientation = .vertical
+        lines.alignment = .leading
+        lines.spacing = 3
+        return PaletteRow(icon: icon, text: lines, cluster: cluster)
     }
 
     /// `←`: arm the highlighted row, or detach it if it is already armed.
@@ -973,13 +1003,11 @@ final class PaletteRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard isSelected else { return }
-        // Flat and full width, with a bar down the leading edge — the cursor
-        // line of a terminal list rather than a pill.
         guard !isDimmed else { return }
         PaletteStyle.selection.setFill()
-        bounds.fill()
-        PaletteStyle.selectionBar.setFill()
-        NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+        NSBezierPath(
+            roundedRect: bounds.insetBy(dx: SwitcherPalette.selectionInset, dy: 0),
+            xRadius: 8, yRadius: 8).fill()
     }
 }
 
@@ -1044,7 +1072,7 @@ final class Divider: NSView {
     }
 }
 
-/// One `⌘R Rename`-shaped hint: the key drawn as a key, then what it does.
+/// One `Rename ⌘R`-shaped hint: what it does, then the key drawn as a key.
 ///
 /// A view rather than a pair of loose labels because some of them are also
 /// buttons — ⌃F in the session picker is a hint you can click — and a hint that
@@ -1063,17 +1091,17 @@ final class HintPair: NSView {
         layer?.cornerRadius = 5
         layer?.cornerCurve = .continuous
 
-        label.stringValue = text.lowercased()
+        label.stringValue = text
         label.font = PaletteStyle.font(ofSize: 12)
         label.textColor = PaletteStyle.tertiaryText
 
         let caps = NSStackView(views: keys.map { Keycap($0) })
         caps.orientation = .horizontal
-        caps.spacing = 4
+        caps.spacing = 2
 
-        let pair = NSStackView(views: [caps, label])
+        let pair = NSStackView(views: [label, caps])
         pair.orientation = .horizontal
-        pair.spacing = 5
+        pair.spacing = 6
         pair.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pair)
 
@@ -1094,8 +1122,8 @@ final class HintPair: NSView {
 
     /// Say what the hint does now, for the ones whose meaning toggles.
     func setLabel(_ text: String) {
-        guard label.stringValue != text.lowercased() else { return }
-        label.stringValue = text.lowercased()
+        guard label.stringValue != text else { return }
+        label.stringValue = text
     }
 
     private func refresh() {
@@ -1132,7 +1160,7 @@ enum PaletteHints {
     static func bar(_ items: [(keys: [String], label: String)]) -> NSStackView {
         let stack = NSStackView(views: items.map { HintPair(keys: $0.keys, label: $0.label) })
         stack.orientation = .horizontal
-        stack.spacing = 16
+        stack.spacing = 12
         return stack
     }
 }
@@ -1295,10 +1323,15 @@ final class Chip: NSView {
     init(text: String, emphasised: Bool = false) {
         super.init(frame: .zero)
 
-        // Bracketed rather than boxed: `[current]`, `[live]`. A box is a
-        // button's shape, and these only annotate the row.
-        let label = NSTextField(labelWithString: text.isEmpty ? "" : "[\(text)]")
-        label.font = PaletteStyle.font(ofSize: 12)
+        if !text.isEmpty {
+            wantsLayer = true
+            layer?.cornerRadius = 9
+            layer?.cornerCurve = .continuous
+            layer?.backgroundColor =
+                (emphasised ? PaletteStyle.chipEmphasised : PaletteStyle.chip).cgColor
+        }
+        let label = NSTextField(labelWithString: text)
+        label.font = PaletteStyle.font(ofSize: 11, weight: .medium)
         label.textColor = emphasised ? PaletteStyle.secondaryText : PaletteStyle.tertiaryText
         label.translatesAutoresizingMaskIntoConstraints = false
         // On the label, not just the chip: the chip's width is driven by this,
@@ -1308,8 +1341,8 @@ final class Chip: NSView {
 
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
             label.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
         ])
@@ -1322,22 +1355,53 @@ final class Chip: NSView {
     }
 }
 
-/// The `›` before a picker's search field, in the accent — a shell prompt,
-/// which is what the field is standing in for.
+/// The magnifying glass before a picker's search field.
 @MainActor
-enum PalettePrompt {
-    static func make() -> NSTextField {
-        // A label, not a subclassed field: a field built from `init(frame:)`
-        // reports no intrinsic width, and Auto Layout handed the prompt the
-        // whole header and the search field four points of it.
-        let prompt = NSTextField(labelWithString: "›")
-        prompt.font = PaletteStyle.font(ofSize: 17, weight: .bold)
-        prompt.textColor = PaletteStyle.accent
-        prompt.translatesAutoresizingMaskIntoConstraints = false
-        prompt.setContentHuggingPriority(.required, for: .horizontal)
-        prompt.setContentCompressionResistancePriority(.required, for: .horizontal)
-        prompt.setAccessibilityElement(false)
-        return prompt
+enum SearchMark {
+    static func make() -> NSImageView {
+        let mark = NSImageView()
+        mark.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+        mark.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+        mark.contentTintColor = PaletteStyle.tertiaryText
+        mark.translatesAutoresizingMaskIntoConstraints = false
+        mark.setContentHuggingPriority(.required, for: .horizontal)
+        mark.setContentCompressionResistancePriority(.required, for: .horizontal)
+        mark.setAccessibilityElement(false)
+        return mark
+    }
+}
+
+/// The strip the footer's keys sit on, rounded with the panel's bottom corners.
+@MainActor
+final class PaletteFooter: NSView {
+    static let height: CGFloat = 38
+
+    /// Rounded at the bottom only: the shape carries on up past the view, which
+    /// cuts it off square.
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = SwitcherPalette.cornerRadius
+        var shape = bounds
+        shape.size.height += radius
+        NSBezierPath(rect: bounds).addClip()
+        PaletteStyle.footer.setFill()
+        NSBezierPath(roundedRect: shape, xRadius: radius, yRadius: radius).fill()
+    }
+
+    /// Pin it across the bottom of `panel`, under `divider`, holding `content`.
+    static func attach(to panel: NSView, under divider: NSView, hints: NSView) {
+        let footer = PaletteFooter()
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(footer, positioned: .below, relativeTo: hints)
+        NSLayoutConstraint.activate([
+            footer.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: height),
+            hints.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            hints.trailingAnchor.constraint(
+                equalTo: panel.trailingAnchor, constant: -(SwitcherPalette.contentInset - 4)),
+        ])
     }
 }
 
@@ -1346,21 +1410,25 @@ final class Keycap: NSView {
     init(_ text: String) {
         super.init(frame: .zero)
 
-        // No keycap box: the key is set in the accent and the word beside it
-        // in grey, the way a terminal program lists its keys.
+        wantsLayer = true
+        layer?.cornerRadius = 5
+        layer?.cornerCurve = .continuous
+        layer?.backgroundColor = PaletteStyle.chip.cgColor
+
         let label = NSTextField(labelWithString: text)
-        label.font = PaletteStyle.font(ofSize: 12, weight: .medium)
-        label.textColor = PaletteStyle.accent
+        label.font = PaletteStyle.font(ofSize: 11, weight: .medium)
+        label.textColor = PaletteStyle.secondaryText
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
 
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 16),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
+            heightAnchor.constraint(equalToConstant: 19),
         ])
         setContentHuggingPriority(.required, for: .horizontal)
     }
@@ -1379,7 +1447,7 @@ private final class FieldWell: NSView {
         wantsLayer = true
         layer?.cornerRadius = 7
         layer?.cornerCurve = .continuous
-        layer?.backgroundColor = NSColor(white: 1, alpha: 0.09).cgColor
+        layer?.backgroundColor = PaletteStyle.chip.cgColor
         layer?.borderWidth = 1
         layer?.borderColor = Settings.shared.effectiveAccent.withAlphaComponent(0.8).cgColor
 
@@ -1408,6 +1476,22 @@ private final class PaddedFieldCell: NSTextFieldCell {
 
     override func drawingRect(forBounds rect: NSRect) -> NSRect {
         super.drawingRect(forBounds: rect.insetBy(dx: Self.padding, dy: 0))
+    }
+
+    // The field editor is placed by these rather than by `drawingRect`.
+    override func edit(
+        withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?
+    ) {
+        super.edit(withFrame: rect.insetBy(dx: Self.padding, dy: 0), in: view,
+                   editor: editor, delegate: delegate, event: event)
+    }
+
+    override func select(
+        withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?,
+        start: Int, length: Int
+    ) {
+        super.select(withFrame: rect.insetBy(dx: Self.padding, dy: 0), in: view,
+                     editor: editor, delegate: delegate, start: start, length: length)
     }
 }
 

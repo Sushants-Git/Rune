@@ -123,7 +123,7 @@ final class SettingsCard: NSView {
         translatesAutoresizingMaskIntoConstraints = false
 
         wantsLayer = true
-        layer?.cornerRadius = 8
+        layer?.cornerRadius = 10
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
 

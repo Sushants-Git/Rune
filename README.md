@@ -8,7 +8,7 @@
 
 Built on [libghostty](https://github.com/ghostty-org/ghostty) · [rune.sushant.tech](https://rune.sushant.tech) · [latest release](https://github.com/Sushants-Git/Rune/releases/latest)
 
-<img src="docs/images/switcher-0.31.png" width="560" alt="Rune's ⌘K switcher: a pinned Claude workspace waiting on you, a Codex one and an opencode one at work with their clocks, a plain shell you are in, and the rename, pin, notify, detach, close and dismiss keys along the bottom">
+<img src="docs/images/switcher-0.32.png" width="560" alt="Rune's ⌘K switcher: a pinned Claude workspace that needs approval for a git push, a Codex one at work with its clock, an opencode one that has finished, a pi one that failed, a plain shell you are in, and the rename, pin, notify, detach, close and dismiss keys along the bottom">
 
 </div>
 
@@ -54,8 +54,10 @@ controls that act on that pane — split, zoom, close — on it. A single pane
 doesn't: there is nothing to tell apart, so it keeps the row.
 
 Every row says what its agent is doing — Claude Code, Codex, opencode and pi —
-`working` with a clock, `your turn` when it stops, nothing when there's nothing
-worth saying. If you'd rather not watch
+`working` with a clock, `your turn` when it finishes, and `needs approval` or
+`has a question` when it's stuck on you, with what it asked. If one gets stuck in
+a workspace you aren't looking at, a pill in the title bar says so and takes you
+there. If you'd rather not watch
 the list, arm a row with `→` and go do something else. Rune tells you when that
 one finishes.
 

@@ -45,7 +45,7 @@ final class AppsPalette: NSView, OverlayPanel {
     private static let width: CGFloat = 520
     private static let rowHeight: CGFloat = 40
     private static let visibleRows = 9
-    private static let cornerRadius: CGFloat = 8
+    private static let cornerRadius = SwitcherPalette.cornerRadius
 
     var focusView: NSView { field }
 
@@ -165,7 +165,7 @@ final class AppsPalette: NSView, OverlayPanel {
         empty.alignment = .center
         empty.isHidden = true
 
-        status.font = PaletteStyle.font(ofSize: 10.5)
+        status.font = PaletteStyle.font(ofSize: 11.5)
         status.textColor = PaletteStyle.tertiaryText
         status.lineBreakMode = .byTruncatingTail
 
@@ -175,12 +175,12 @@ final class AppsPalette: NSView, OverlayPanel {
             HintPair(keys: ["esc"], label: "Dismiss"),
         ])
         hints.orientation = .horizontal
-        hints.spacing = 16
+        hints.spacing = 12
         hints.setContentHuggingPriority(.required, for: .horizontal)
 
         let headerDivider = Divider()
         let footerDivider = Divider()
-        let prompt = PalettePrompt.make()
+        let prompt = SearchMark.make()
         addSubview(prompt)
         for view in [field, headerDivider, scroll, empty, footerDivider, status, hints] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -193,7 +193,7 @@ final class AppsPalette: NSView, OverlayPanel {
             widthAnchor.constraint(equalToConstant: Self.width),
 
             prompt.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
-            prompt.firstBaselineAnchor.constraint(equalTo: field.firstBaselineAnchor),
+            prompt.centerYAnchor.constraint(equalTo: field.centerYAnchor),
             field.leadingAnchor.constraint(equalTo: prompt.trailingAnchor, constant: 8),
             field.topAnchor.constraint(equalTo: topAnchor, constant: 16),
             field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
@@ -216,10 +216,8 @@ final class AppsPalette: NSView, OverlayPanel {
             status.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
             status.centerYAnchor.constraint(equalTo: hints.centerYAnchor),
             status.trailingAnchor.constraint(lessThanOrEqualTo: hints.leadingAnchor, constant: -12),
-            hints.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
-            hints.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: 9),
-            hints.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
         ])
+        PaletteFooter.attach(to: self, under: footerDivider, hints: hints)
     }
 
     // MARK: - The list
@@ -415,7 +413,7 @@ extension AppsPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDe
         text.spacing = 9
 
         if app.isHidden {
-            let hidden = NSTextField(labelWithString: "hidden")
+            let hidden = NSTextField(labelWithString: "Hidden")
             hidden.font = PaletteStyle.font(ofSize: 11)
             hidden.textColor = PaletteStyle.tertiaryText
             text.addArrangedSubview(hidden)
@@ -426,11 +424,11 @@ extension AppsPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDe
         cluster.alignment = .centerY
         cluster.spacing = 8
         if entry.forced {
-            cluster.addArrangedSubview(Chip(text: "forced"))
+            cluster.addArrangedSubview(Chip(text: "Forced"))
         } else if entry.isRefusing {
-            cluster.addArrangedSubview(Chip(text: "→ again to force", emphasised: true))
+            cluster.addArrangedSubview(Chip(text: "Press → again to force", emphasised: true))
         } else if entry.asked != nil {
-            cluster.addArrangedSubview(Chip(text: "quitting…"))
+            cluster.addArrangedSubview(Chip(text: "Quitting…"))
         }
         if app.isActive {
             cluster.addArrangedSubview(CurrentMark("The app you were in"))

@@ -5,6 +5,7 @@
 //   RUNE_PROMO=windows  …                              # -> /tmp/promo/windows.png
 //   RUNE_PROMO=sessions …                              # -> /tmp/promo/sessions.png
 //   RUNE_PROMO=all      …                              # all three
+//   RUNE_PROMO_LIGHT=1  RUNE_PROMO=all …               # on a light terminal
 //
 // Kept because scripts/make-promo.sh needs it, because a picture of the
 // switcher is the one thing that explains Rune faster than a paragraph does,
@@ -22,6 +23,11 @@ enum PromoShot {
     }
 
     static func run() {
+        // Registered, not set: it lasts as long as this process and leaves the
+        // real preference alone.
+        if ProcessInfo.processInfo.environment["RUNE_PROMO_LIGHT"] != nil {
+            UserDefaults.standard.register(defaults: ["RuneAppearance": "light"])
+        }
         let requested = ProcessInfo.processInfo.environment["RUNE_PROMO"] ?? "1"
         let panels: [String]
         switch requested {
@@ -61,16 +67,17 @@ enum PromoShot {
         // Fabricated rows, but every field is what the real thing shows — the
         // point of the shot is the one question the switcher answers.
         let items: [PaletteItem] = [
-            row("rune", "~/", .claude, Status(activity: .waiting, detail: "answer it",
-                                              since: Date().addingTimeInterval(-42)),
+            row("rune", "~/", .claude,
+                Status(activity: .blocked, headline: "needs approval",
+                       detail: "approve Bash: git push origin main"),
                 pinned: true),
             row("devfolio-api", "~/Workspace", .codex,
                 Status(activity: .working, detail: "Running a command",
                        since: Date().addingTimeInterval(-83)),
                 notifies: true),
-            row("rune-website", "~/", .openCode,
-                Status(activity: .working, detail: "Running bash",
-                       since: Date().addingTimeInterval(-14))),
+            row("rune-website", "~/", .openCode, Status(activity: .waiting)),
+            row("scratch", "~/", .pi,
+                Status(activity: .failed, detail: "That model isn't available on this account")),
             row("notes", "~/Documents", nil, Status(), current: true),
         ]
         return SwitcherPalette(
@@ -82,22 +89,22 @@ enum PromoShot {
             WindowPalette.Item(
                 number: 1, title: "Window 1",
                 workspaces: ["rune", "rune-website"], isCurrent: true,
-                icon: AgentIcon.claude.image(onDark: true),
+                icon: AgentIcon.claude.image(onDark: !PaletteStyle.isLight),
                 entries: [
                     WindowPalette.Entry(title: "rune", subtitle: "tab 1 · claude",
-                                        isCurrent: true, icon: AgentIcon.claude.image(onDark: true)),
+                                        isCurrent: true, icon: AgentIcon.claude.image(onDark: !PaletteStyle.isLight)),
                     WindowPalette.Entry(title: "rune", subtitle: "tab 2 · zsh",
                                         isCurrent: false, icon: nil),
                     WindowPalette.Entry(title: "rune-website", subtitle: "~/Workspace",
-                                        isCurrent: false, icon: AgentIcon.openCode.image(onDark: true)),
+                                        isCurrent: false, icon: AgentIcon.openCode.image(onDark: !PaletteStyle.isLight)),
                 ]),
             WindowPalette.Item(
                 number: 2, title: "Window 2",
                 workspaces: ["devfolio-api"], isCurrent: false,
-                icon: AgentIcon.codex.image(onDark: true),
+                icon: AgentIcon.codex.image(onDark: !PaletteStyle.isLight),
                 entries: [
                     WindowPalette.Entry(title: "devfolio-api", subtitle: "~/Workspace",
-                                        isCurrent: true, icon: AgentIcon.codex.image(onDark: true)),
+                                        isCurrent: true, icon: AgentIcon.codex.image(onDark: !PaletteStyle.isLight)),
                 ]),
         ]
         return WindowPalette(
@@ -142,7 +149,7 @@ enum PromoShot {
         // contrast. This stands in for the terminal underneath.
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: sheet)
-        NSColor(calibratedWhite: 0.08, alpha: 1).setFill()
+        NSColor(calibratedWhite: PaletteStyle.isLight ? 0.92 : 0.08, alpha: 1).setFill()
         NSRect(origin: .zero, size: size).fill()
         panel.draw(in: NSRect(origin: .zero, size: size))
         NSGraphicsContext.restoreGraphicsState()
@@ -163,7 +170,7 @@ enum PromoShot {
         PaletteItem(
             title: title, subtitle: subtitle, badge: nil,
             isCurrent: current, isPinned: pinned, isZoomed: zoomed,
-            icon: agent?.image(onDark: true), status: status,
+            icon: agent?.image(onDark: !PaletteStyle.isLight), status: status,
             searchText: title, editableName: "", automaticTitle: title,
             bell: notifies ? .once : .off)
     }

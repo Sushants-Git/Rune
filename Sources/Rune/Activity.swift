@@ -7,16 +7,9 @@ import Cocoa
 /// strip say so in words, rather than making you visit each one to find out.
 ///
 /// Ordering is by how much it wants you, because a workspace reports the
-/// loudest thing any of its terminals is doing. `waiting` outranks `working`
-/// deliberately: an agent that's busy needs nothing, an agent that's stopped
-/// needs you.
-///
-/// Two states and silence, and that's the whole set. There used to be a third,
-/// `attention`, for an agent holding a permission prompt open or ringing the
-/// bell. It didn't earn the distinction: for triage, "it's blocked on you" and
-/// "it finished and is waiting" are the same instruction — go to this one,
-/// nothing happens without you. A third colour to decode bought nothing. What
-/// it wants is worth a *word*, though, and `Status.headline` carries it.
+/// loudest thing any of its terminals is doing. An agent that's busy needs
+/// nothing; one that finished can wait until you're ready; one that is stuck
+/// on a question has stopped in the middle and stays stopped until you go.
 ///
 /// There is deliberately no "a command is running" state either.
 ///
@@ -31,8 +24,12 @@ enum Activity: Comparable {
     case idle
     /// An agent is mid-turn.
     case working
-    /// Your move: the agent has stopped, whether at its prompt or on a question.
+    /// It finished. Your turn, whenever you like.
     case waiting
+    /// It stopped on an error.
+    case failed
+    /// It is stuck on you: a permission, a question, a sign-in.
+    case blocked
 
     /// The colour of the indicator. Nil means "say nothing at all", which is
     /// the right answer for a terminal Rune knows nothing about.
@@ -41,6 +38,8 @@ enum Activity: Comparable {
         case .idle: nil
         case .working: .systemGreen
         case .waiting: .systemBlue
+        case .failed: .systemRed
+        case .blocked: .systemOrange
         }
     }
 
@@ -51,17 +50,17 @@ enum Activity: Comparable {
         case .idle: nil
         case .working: "working"
         case .waiting: "your turn"
+        case .failed: "failed"
+        case .blocked: "needs you"
         }
     }
 
     /// Whether the indicator should pulse. Only for the state that is actually
     /// in motion — a steady dot for a steady state.
-    var pulses: Bool {
-        switch self {
-        case .working: true
-        case .idle, .waiting: false
-        }
-    }
+    var pulses: Bool { self == .working }
+
+    /// Whether the agent has stopped, for whatever reason.
+    var hasStopped: Bool { self >= .waiting }
 }
 
 /// An activity plus whatever the agent said about it, and when it started.
@@ -74,12 +73,15 @@ enum Activity: Comparable {
 struct Status {
     var activity: Activity = .idle
     /// What to call this state when the activity's own label is too vague:
-    /// "needs approval" rather than "your turn".
+    /// "needs approval" rather than "needs you".
     var headline: String?
     /// What the program said about it, in its own words and at any length.
     var detail: String?
     /// When this terminal entered this activity, for the elapsed-time readout.
     var since: Date = Date()
+
+    /// The state in words, or nil when there is nothing to say.
+    var words: String? { headline ?? activity.label }
 
     /// The loudest of a set — what a tab or workspace reports on behalf of the
     /// terminals inside it.
@@ -134,12 +136,17 @@ enum Pulse {
     }
 }
 
-/// The full readout — dot, state, and what the agent said it was doing — for
-/// the ⌘K list, where the whole point of the row is telling you where to go.
+/// The full readout for the ⌘K list, where the whole point of the row is
+/// telling you where to go.
+///
+/// Two weights. An agent that wants you gets a filled capsule, because that is
+/// the row you opened the list to find. One that is busy gets a dot and plain
+/// text: it is information, and four capsules in a column would leave nothing
+/// standing out.
 @MainActor
 final class ActivityBadge: NSView {
     init?(_ status: Status) {
-        guard let color = status.activity.color, let label = status.activity.label else {
+        guard let color = status.activity.color, let words = status.words else {
             return nil
         }
         super.init(frame: .zero)
@@ -151,48 +158,46 @@ final class ActivityBadge: NSView {
         dot.translatesAutoresizingMaskIntoConstraints = false
         if status.activity.pulses { Pulse.apply(to: dot.layer) }
 
-        // The agent's own word for it wins over Rune's generic one — "Running
-        // bash" tells you more than "working" ever could. But only when it's
-        // short: a notification body like "Claude is waiting for your input"
-        // is a sentence, and a sentence in a badge truncates to nonsense and
-        // squeezes the row's name out of the way to do it. Long details become
-        // the tooltip and the row keeps the one-word version.
-        var text = status.headline ?? label
-        if status.headline == nil, let detail = status.detail, detail.count <= Self.maximumDetail {
+        // While it works, the agent's own word wins over Rune's generic one —
+        // "Running bash" tells you more than "working" ever could. But only
+        // when it's short: a sentence in a badge truncates to nonsense. Once it
+        // has stopped, what it said is on the row itself.
+        var text = words
+        if status.activity == .working, let detail = status.detail, detail.count <= Self.maximumDetail {
             text = detail
         }
+        text = text.prefix(1).uppercased() + text.dropFirst()
         if let elapsed = status.elapsedText() { text += " · \(elapsed)" }
 
+        let stopped = status.activity.hasStopped
         let field = NSTextField(labelWithString: text)
-        field.font = PaletteStyle.font(ofSize: 12)
-        field.textColor = color
+        // Monospaced digits, or the clock shuffles the row once a second.
+        field.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: stopped ? .medium : .regular)
+        field.textColor = stopped ? PaletteStyle.legible(color) : PaletteStyle.secondaryText
         field.lineBreakMode = .byClipping
         field.setContentCompressionResistancePriority(.required, for: .horizontal)
-        // A couple of points over what it asks for: set in monospace, the label
-        // measured itself a hair narrower than it draws, and every status came
-        // out as "answer…" and "Running bash · 1…".
-        field.widthAnchor.constraint(
-            greaterThanOrEqualToConstant: ceil(field.intrinsicContentSize.width) + 3).isActive = true
         field.translatesAutoresizingMaskIntoConstraints = false
         toolTip = status.detail
 
-        // Coloured text after a dot, no box: in a monospaced list a filled
-        // badge is the loudest thing on the row, and this should be the most
-        // *legible* thing on it instead.
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.cornerCurve = .continuous
+        layer?.backgroundColor = stopped ? color.withAlphaComponent(0.16).cgColor : nil
 
         addSubview(dot)
         addSubview(field)
         translatesAutoresizingMaskIntoConstraints = false
+        let inset: CGFloat = stopped ? 8 : 0
         NSLayoutConstraint.activate([
-            dot.leadingAnchor.constraint(equalTo: leadingAnchor),
+            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
             dot.centerYAnchor.constraint(equalTo: centerYAnchor),
             dot.widthAnchor.constraint(equalToConstant: 6),
             dot.heightAnchor.constraint(equalToConstant: 6),
 
             field.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 6),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 18),
+            heightAnchor.constraint(equalToConstant: 20),
         ])
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)

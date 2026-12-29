@@ -71,12 +71,11 @@ final class Settings {
         }
     }
 
-    /// What the pickers pick a row out with: the bar down the selected row,
-    /// the `›` prompt, the keys in the footer, the mark on the row you came
-    /// from, and what a search matched.
+    /// What the pickers pick a row out with: the selected row, the caret, the
+    /// mark on the row you came from, and what a search matched.
     ///
     /// Grey by default. The pickers are set in the terminal's own colours, and
-    /// a coloured bar was the one thing in them that came from nowhere else;
+    /// a coloured row was the one thing in them that came from nowhere else;
     /// green and blue are worse than arbitrary there, since a green dot on a
     /// row already means an agent is working and a blue one means it wants
     /// you.
@@ -95,7 +94,7 @@ final class Settings {
             }
         }
 
-        /// The ink of the prompt, the keys and the mark.
+        /// The ink of the caret and the mark.
         func tint(light: Bool) -> NSColor {
             switch self {
             case .grey: light ? rgb(0.44, 0.46, 0.49) : rgb(0.60, 0.63, 0.67)
@@ -108,19 +107,10 @@ final class Settings {
             }
         }
 
-        /// The bar down the selected row. Grey keeps it quieter than its own
-        /// text so the row reads as chosen rather than as shouting.
-        func bar(light: Bool) -> NSColor {
-            switch self {
-            case .grey: light ? rgb(0.55, 0.57, 0.60) : rgb(0.42, 0.45, 0.50)
-            default: tint(light: light)
-            }
-        }
-
         /// The wash over the selected row.
         func fill(light: Bool) -> NSColor {
             switch self {
-            case .grey: light ? NSColor(white: 0, alpha: 0.05) : NSColor(white: 1, alpha: 0.06)
+            case .grey: light ? NSColor(white: 0, alpha: 0.07) : NSColor(white: 1, alpha: 0.09)
             default: tint(light: light).withAlphaComponent(light ? 0.14 : 0.16)
             }
         }
@@ -153,7 +143,7 @@ final class Settings {
     enum Defaults {
         /// The dark panel. Near-black rather than pure black: a #000 panel over
         /// a #000 terminal has no edge at all.
-        static let panelBackground = NSColor(white: 0.055, alpha: 1)
+        static let panelBackground = NSColor(white: 0.11, alpha: 1)
         static let backdropDim: CGFloat = 0.6
     }
 

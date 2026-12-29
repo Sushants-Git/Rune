@@ -72,6 +72,7 @@ final class TabBar: NSView {
             let ink = Chrome.ink(over: ground)
             newButton.paint(tint: ink(0.7), resting: .clear, hover: ink(0.12))
             titleLabel.textColor = ink(0.7)
+            attentionPill.ground = ground
             titleDot.layer?.borderColor = ground.cgColor
             if titleMark == nil || titleMark?.isTemplate == true {
                 titleIcon.contentTintColor = ink(0.6)
@@ -118,6 +119,8 @@ final class TabBar: NSView {
         side: buttonSide, radius: 6, label: "Pane zoomed. Click to restore the splits (⌘⇧↵)")
     /// Sits at the trailing end and is usually invisible. See `UpdatePill`.
     private let updatePill = UpdatePill()
+    /// An agent stuck in a workspace that isn't on screen.
+    let attentionPill = AttentionPill()
     /// The trailing end of the bar. A stack rather than pinned views because
     /// both of these are usually absent, and `NSStackView` collapses hidden
     /// arranged subviews for free.
@@ -159,7 +162,7 @@ final class TabBar: NSView {
         trailingCluster.orientation = .horizontal
         trailingCluster.alignment = .centerY
         trailingCluster.spacing = 6
-        trailingCluster.setViews([zoomButton, updatePill], in: .leading)
+        trailingCluster.setViews([attentionPill, zoomButton, updatePill], in: .leading)
 
         clip.wantsLayer = true
         clip.layer?.masksToBounds = true
@@ -1033,7 +1036,7 @@ private final class TabChip: NSView {
 
         // The tooltip is where the detail goes: there is no room for words in
         // a tab, and ⌘K is the place that spells it out.
-        let tip = [title, status.headline ?? status.activity.label, status.detail].compactMap { $0 }
+        let tip = [title, status.words, status.detail].compactMap { $0 }
         toolTip = tip.joined(separator: " · ")
 
         let activeChanged = self.isActive != isActive

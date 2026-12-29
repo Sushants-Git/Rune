@@ -58,7 +58,7 @@ final class SessionPalette: NSView, OverlayPanel {
     /// leaves a row sliced through the middle at the bottom of the list, which
     /// reads as a rendering fault rather than as "there is more below".
     private static let bodyHeight: CGFloat = CGFloat(visibleRows) * rowHeight + 12
-    private static let cornerRadius: CGFloat = 8
+    private static let cornerRadius = SwitcherPalette.cornerRadius
 
     var focusView: NSView { field }
 
@@ -200,7 +200,7 @@ final class SessionPalette: NSView, OverlayPanel {
         previewText.isAutomaticLinkDetectionEnabled = false
         previewText.isAutomaticDataDetectionEnabled = false
         previewText.drawsBackground = false
-        previewText.font = PaletteStyle.font(ofSize: 12)
+        previewText.font = Self.transcriptFont()
         previewText.textColor = PaletteStyle.secondaryText
         previewText.textContainerInset = NSSize(width: 2, height: 4)
         previewText.isVerticallyResizable = true
@@ -216,7 +216,7 @@ final class SessionPalette: NSView, OverlayPanel {
         previewScroll.scrollerStyle = .overlay
         previewScroll.autohidesScrollers = true
 
-        status.font = PaletteStyle.font(ofSize: 10.5)
+        status.font = PaletteStyle.font(ofSize: 11.5)
         status.textColor = PaletteStyle.tertiaryText
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -227,7 +227,7 @@ final class SessionPalette: NSView, OverlayPanel {
             HintPair(keys: ["esc"], label: "Dismiss"),
         ])
         hints.orientation = .horizontal
-        hints.spacing = 14
+        hints.spacing = 12
         hints.setContentHuggingPriority(.required, for: .horizontal)
 
         let headerDivider = Divider()
@@ -236,7 +236,7 @@ final class SessionPalette: NSView, OverlayPanel {
         tabs.onSelect = { [weak self] agent in self?.selectTab(agent) }
         let footerDivider = Divider()
 
-        let prompt = PalettePrompt.make()
+        let prompt = SearchMark.make()
         addSubview(prompt)
         for view in [field, headerDivider, tabs, tabsDivider, listScroll, listEmpty, bodyDivider,
                      previewIcon, previewHeading, previewScroll, footerDivider, status, hints] {
@@ -250,7 +250,7 @@ final class SessionPalette: NSView, OverlayPanel {
             widthAnchor.constraint(equalToConstant: Self.width),
 
             prompt.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
-            prompt.firstBaselineAnchor.constraint(equalTo: field.firstBaselineAnchor),
+            prompt.centerYAnchor.constraint(equalTo: field.centerYAnchor),
             field.leadingAnchor.constraint(equalTo: prompt.trailingAnchor, constant: 8),
             field.topAnchor.constraint(equalTo: topAnchor, constant: 16),
             field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
@@ -300,10 +300,8 @@ final class SessionPalette: NSView, OverlayPanel {
             status.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
             status.centerYAnchor.constraint(equalTo: hints.centerYAnchor),
             status.trailingAnchor.constraint(lessThanOrEqualTo: hints.leadingAnchor, constant: -12),
-            hints.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
-            hints.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: 9),
-            hints.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
         ])
+        PaletteFooter.attach(to: self, under: footerDivider, hints: hints)
     }
 
     // MARK: - Filtering
@@ -568,7 +566,7 @@ extension SessionPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableVie
         cluster.alignment = .centerY
         cluster.spacing = 6
         if session.isLive {
-            cluster.addArrangedSubview(Chip(text: "live", emphasised: true))
+            cluster.addArrangedSubview(Chip(text: "Live", emphasised: true))
         } else {
             if session.resume == nil {
                 cluster.addArrangedSubview(
@@ -608,11 +606,17 @@ extension SessionPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableVie
         return name.isEmpty ? path : name
     }
 
+    /// Transcripts are terminal text — code, tables, diffs — so they keep a
+    /// face that lines up.
+    private static func transcriptFont(_ weight: NSFont.Weight = .regular) -> NSFont {
+        .monospacedSystemFont(ofSize: 11, weight: weight)
+    }
+
     /// The preview with what the query matched picked out — every place it
     /// matches, by the same rule the list was searched with.
     private static func highlighted(_ text: String, query: String?) -> NSAttributedString {
         let result = NSMutableAttributedString(string: text, attributes: [
-            .font: PaletteStyle.font(ofSize: 12),
+            .font: transcriptFont(),
             .foregroundColor: PaletteStyle.secondaryText,
         ])
         guard let query, !query.isEmpty else { return result }
@@ -620,7 +624,7 @@ extension SessionPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableVie
             .backgroundColor: PaletteStyle.accent.withAlphaComponent(
                 Settings.shared.highlight == .grey ? 0.45 : 0.32),
             .foregroundColor: PaletteStyle.primaryText,
-            .font: PaletteStyle.font(ofSize: 12, weight: .bold),
+            .font: transcriptFont(.bold),
         ]
         // Match after match, a line at a time, so a long preview isn't one
         // search over the whole of it that stops at the first hit.
@@ -684,7 +688,7 @@ final class AgentTabs: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         for agent in [nil] + AgentHistory.Agent.allCases {
-            let tab = AgentTab(title: agent?.name.lowercased() ?? "all")
+            let tab = AgentTab(title: agent?.name ?? "All")
             tab.onClick = { [weak self] in self?.onSelect?(agent) }
             buttons.append((agent, tab))
             stack.addArrangedSubview(tab)
@@ -692,9 +696,8 @@ final class AgentTabs: NSView {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: 32),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(equalToConstant: 38),
         ])
         setAccessibilityRole(.tabGroup)
         setAccessibilityLabel("Agents")
@@ -709,15 +712,14 @@ final class AgentTabs: NSView {
     }
 }
 
-/// One of those tabs: its name, a count, and an accent underline when it is
-/// the one showing.
+/// One of those tabs: its name, a count, and the list's own selection pill
+/// when it is the one showing.
 @MainActor
 final class AgentTab: NSView {
     var onClick: (() -> Void)?
 
     private let label = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
-    private let underline = NSView()
     private let title: String
 
     init(title: String) {
@@ -728,20 +730,16 @@ final class AgentTab: NSView {
             field.translatesAutoresizingMaskIntoConstraints = false
             addSubview(field)
         }
-        underline.wantsLayer = true
-        underline.layer?.backgroundColor = PaletteStyle.accent.cgColor
-        underline.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(underline)
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        layer?.cornerCurve = .continuous
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             count.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
             count.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
             count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            underline.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            underline.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            underline.bottomAnchor.constraint(equalTo: bottomAnchor),
-            underline.heightAnchor.constraint(equalToConstant: 2),
+            heightAnchor.constraint(equalToConstant: 24),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -751,12 +749,12 @@ final class AgentTab: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func set(selected: Bool, count value: Int) {
-        label.font = PaletteStyle.font(ofSize: 13, weight: selected ? .semibold : .regular)
+        label.font = PaletteStyle.font(ofSize: 12, weight: .medium)
         label.textColor = selected ? PaletteStyle.primaryText : PaletteStyle.secondaryText
-        count.font = PaletteStyle.font(ofSize: 12)
+        count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         count.textColor = PaletteStyle.tertiaryText
         count.stringValue = "\(value)"
-        underline.isHidden = !selected
+        layer?.backgroundColor = selected ? PaletteStyle.selection.cgColor : nil
         setAccessibilityLabel("\(title), \(value) sessions")
         setAccessibilityValue(selected)
     }

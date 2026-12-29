@@ -99,17 +99,17 @@ struct ProgramStatus {
         case .working:
             return Status(activity: .working, detail: record.message)
         case .idle, .done:
-            return Status(activity: .waiting, headline: "your turn", detail: record.message)
+            return Status(activity: .waiting, detail: record.message)
         case .error:
-            return Status(activity: .waiting, headline: "failed", detail: record.message)
+            return Status(activity: .failed, detail: record.message)
         case .blocked:
             let headline = switch record.kind {
             case "permission": "needs approval"
             case "question": "has a question"
             case "auth": "needs sign-in"
-            default: "needs you"
+            default: nil as String?
             }
-            return Status(activity: .waiting, headline: headline, detail: record.message)
+            return Status(activity: .blocked, headline: headline, detail: record.message)
         }
     }
 

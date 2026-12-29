@@ -17,7 +17,7 @@ final class SwitcherPreview: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 8
+        layer?.cornerRadius = 10
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         layer?.borderWidth = 1
@@ -34,7 +34,7 @@ final class SwitcherPreview: NSView {
         addSubview(scrim)
 
         panel.wantsLayer = true
-        panel.layer?.cornerRadius = 6
+        panel.layer?.cornerRadius = 8
         panel.layer?.cornerCurve = .continuous
         panel.layer?.borderWidth = 1
         panel.translatesAutoresizingMaskIntoConstraints = false
@@ -94,8 +94,8 @@ final class SwitcherPreview: NSView {
         }
     }
 
-    /// One row of the fake list: a tile, a name, and the accent on the one
-    /// that is highlighted, since that is what the accent is for.
+    /// One row of the fake list: a tile, a name, and the highlight on the one
+    /// that is selected.
     private func row(_ name: String, selected: Bool) -> NSView {
         let tile = NSView()
         tile.wantsLayer = true
@@ -110,9 +110,8 @@ final class SwitcherPreview: NSView {
         let holder = NSView()
         holder.wantsLayer = true
         holder.layer?.cornerRadius = 3
-        let accent = Settings.shared.accent ?? .controlAccentColor
         holder.layer?.backgroundColor = selected
-            ? accent.withAlphaComponent(0.22).cgColor
+            ? PaletteStyle.selection.cgColor
             : NSColor.clear.cgColor
         holder.translatesAutoresizingMaskIntoConstraints = false
 

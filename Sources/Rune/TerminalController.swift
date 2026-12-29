@@ -314,6 +314,7 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
         tabBar.onClose = { [weak self] tab in self?.closeTab(tab) }
         tabBar.onNewTab = { [weak self] in self?.newTab() }
         tabBar.onResetZoom = { [weak self] in self?.toggleSplitZoom() }
+        tabBar.attentionPill.action = { [weak self] in self?.goToStuckAgent() }
         container.addSubview(tabBar)
 
         syncChrome()
@@ -391,9 +392,8 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
     /// to so the next poll can tell a transition from a state it's been sitting
     /// in.
     ///
-    /// Edge-triggered on `waiting`, and only on `waiting`. That is the state
-    /// that means the agent is done — at its prompt or on a question, both of
-    /// which are your move. `idle` is tempting, because an agent that exits
+    /// Edge-triggered on the agent stopping: finished, failed or stuck on you,
+    /// and again if one that had finished then gets stuck. `idle` is tempting, because an agent that exits
     /// lands there, but `idle` is also what a workspace reports for the second
     /// the monitor loses track of a process, and a notification fired on that
     /// would be a lie told at exactly the moment you'd started trusting it.
@@ -403,7 +403,7 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
             defer { workspace.lastActivity = activity }
 
             guard workspace.bell.rings,
-                  activity == .waiting, workspace.lastActivity != .waiting
+                  activity.hasStopped, activity > workspace.lastActivity
             else { continue }
 
             // A bell armed once is a question you asked about this run, and
@@ -413,7 +413,9 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
             if workspace.bell == .once { workspace.bell = .off }
 
             let status = workspace.status
-            let said = [status.headline, status.detail].compactMap { $0 }.joined(separator: ": ")
+            // "Your turn: Done." says it twice; the other states need naming.
+            let state = activity == .waiting ? nil : status.words
+            let said = [state, status.detail].compactMap { $0 }.joined(separator: ": ")
             Notify.post(
                 title: workspace.title,
                 body: said.isEmpty ? "Finished. It's your turn." : said,
@@ -859,9 +861,38 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
             active: activeTab,
             workspaceName: activeWorkspace?.customName,
             isZoomed: activeTab?.isZoomed ?? false)
+        syncAttentionPill()
         // Pane headers say what each split is running, so they go stale for the
         // same reasons the strip does and are refreshed alongside it.
         activeTab?.refreshPaneHeaders()
+    }
+
+    /// Workspaces off screen with an agent stuck on you, in ⌘K's order.
+    private var stuckWorkspaces: [Workspace] {
+        orderedWorkspaces.filter { $0 !== activeWorkspace && $0.status.activity == .blocked }
+    }
+
+    private func syncAttentionPill() {
+        let stuck = stuckWorkspaces
+        guard let first = stuck.first else { return tabBar.attentionPill.show(nil) }
+        if stuck.count == 1 {
+            tabBar.attentionPill.show(
+                "\(first.title) \(first.status.words ?? "")", detail: first.status.detail)
+        } else {
+            tabBar.attentionPill.show(
+                "\(stuck.count) agents need you",
+                detail: stuck.map(\.title).joined(separator: ", "))
+        }
+    }
+
+    /// The pill was clicked: straight to the pane if there is one, and ⌘K, which
+    /// says what each of them wants, if there are several.
+    private func goToStuckAgent() {
+        let stuck = stuckWorkspaces
+        if stuck.count > 1 { return showSwitcher() }
+        guard let surface = stuck.first?.surfaces.first(where: { $0.status.activity == .blocked })
+        else { return }
+        openLiveSession(surfaceID: surface.id)
     }
 
     /// What an idle split pane is washed with: the terminal's own background,

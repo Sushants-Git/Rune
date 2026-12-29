@@ -64,17 +64,16 @@ empty strip read as a stray, not a design.)
   thing a workspace has more than one of — tabs, or panes when it's a single
   split tab.
 
-**The pickers look like the terminal they sit in.** ⌘K, ⌘J and ⌘L share one
-style: the system monospace a point below the proportional size it replaced,
-on the terminal's own background colour rather than glass, a `›` prompt before
-the search field, flat full-width rows with an orange bar down the selected
-one, statuses as coloured text after a dot, `[current]` and `[live]` in
-brackets, a ★ for pinned, and the footer keys in orange beside lower-case
-words. What each picker shows and does is unchanged — this was chosen (from a
-refined version of the old look, and a roomier Spotlight-style one) as a
-restyle only. The pieces live in `SwitcherPalette.swift` (`PaletteStyle`,
-`PaletteRowView`, `Chip`, `Keycap`, `IconTile`, `PalettePrompt`) and
-`ActivityBadge`, so the three pickers can't drift apart.
+**The pickers are a Mac panel in front of the terminal.** ⌘K, ⌘J, ⌘L and ⌘;
+share one style, taken from Hunch: the system font, a sheet of the terminal's
+own colour lifted a step, a rounded selection held off the edges, keys drawn as
+keycaps on a tinted footer, and colour kept for things that mean something. For
+a while they were set in monospace, flat and full width, to look like more
+terminal; names and sentences read slower that way, and a status was one more
+run of coloured text among the rest. Transcripts in ⌘L are still monospaced,
+because they are terminal text. The pieces live in `SwitcherPalette.swift`
+(`PaletteStyle`, `PaletteRowView`, `Chip`, `Keycap`, `IconTile`, `SearchMark`,
+`PaletteFooter`) and `ActivityBadge`, so the pickers can't drift apart.
 
 ## The window: a strip, and a card
 
@@ -237,10 +236,22 @@ Every row in `⌘K` says what that workspace is doing, in words:
 | `needs approval`, `has a question`, `needs sign-in` | it is blocked on you, and on what |
 | `failed` | it stopped on an error |
 
-Two *colours* and silence, deliberately. There was a third, for an agent holding
-a permission prompt open, and it didn't earn the distinction: "blocked on you"
-and "finished and waiting" are the same instruction. The word beside the dot
-says which.
+An agent that has stopped gets a filled capsule and, under its name, whatever it
+said: "Approve Bash: git push" is often all you need to know. One that is
+working gets a dot and plain text, so the rows that want you are the ones that
+stand out.
+
+Green is working, blue is finished, orange is stuck on you, red is failed. There
+used to be only two colours, on the reasoning that "blocked on you" and
+"finished" are the same instruction. They aren't: a finished agent can wait, and
+a blocked one has stopped halfway. It was also a guess then, and agents now say
+which it is. A workspace reports the loudest of its terminals, in that order.
+
+**A pill in the title bar covers the workspaces you can't see.** Tabs wear a dot,
+but a workspace you aren't in showed nowhere until you pressed ⌘K. The pill
+appears only when an agent in one is *stuck*, names it, and goes straight to its
+pane; with several it says how many and opens ⌘K. A finished agent doesn't get
+one, or it would always be there.
 
 There is deliberately **no "a command is running" state**. Rune had one, inferred
 from how recently libghostty asked for a frame, and it was always wrong: the
@@ -468,12 +479,11 @@ with the same rule. The indexes are built when ⌘L opens.
 
 **The highlight is grey, and it is a setting.** The pickers are drawn in the
 terminal's own colours, and the one thing in them that came from nowhere else
-was the accent: the bar down the selected row, the `›` prompt, the footer
-keys, the "where you are" dot and what a search matched. Grey by default — a
-faint wash with a slightly brighter bar — with Clay, Blue, Green, Purple, Cyan
+was the accent: the selected row, the caret, the "where you are" dot and what a
+search matched. Grey by default, a faint wash, with Clay, Blue, Green, Purple, Cyan
 and Amber in Settings ▸ Appearance ▸ Highlight, each shown as a swatch beside
 its name. Green and blue are the two worth thinking twice about: a green dot
-on a row already means an agent is working and a blue one means it wants you.
+on a row already means an agent is working and a blue one means it has finished.
 
 **"Where you are" is a dot, not a word.** ⌘K and ⌘J marked the row you came
 from with a `current` chip — the widest thing on the row, repeating what the
@@ -642,6 +652,7 @@ Sources/Rune/
   SwitcherOverlay.swift       the ⌘K backdrop, and dragging the panel freely
   SwitcherPalette.swift       the switcher's filter field, list, ⌘R renaming
   Updater.swift               in-app updates, fed from the GitHub Releases API
+  AttentionPill.swift         "an agent elsewhere is stuck", in the title bar
   UpdatePill.swift            the update's only chrome: a pill in the title bar
   AppDelegate.swift           menus, windows, libghostty action handling
 ```
