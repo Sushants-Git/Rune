@@ -419,6 +419,8 @@ extension AppsPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDe
             text.addArrangedSubview(hidden)
         }
 
+        if app.isActive { text.addArrangedSubview(CurrentMark("The app you were in")) }
+
         let cluster = NSStackView()
         cluster.orientation = .horizontal
         cluster.alignment = .centerY
@@ -429,9 +431,6 @@ extension AppsPalette: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDe
             cluster.addArrangedSubview(Chip(text: "Press → again to force", emphasised: true))
         } else if entry.asked != nil {
             cluster.addArrangedSubview(Chip(text: "Quitting…"))
-        }
-        if app.isActive {
-            cluster.addArrangedSubview(CurrentMark("The app you were in"))
         }
 
         let view = PaletteRow(icon: icon, text: text, cluster: cluster)

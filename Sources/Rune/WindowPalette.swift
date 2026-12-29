@@ -508,7 +508,12 @@ extension WindowPalette: NSTableViewDataSource, NSTableViewDelegate {
             detail.textColor = PaletteStyle.tertiaryText
             detail.lineBreakMode = .byTruncatingHead
             detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let text = NSStackView(views: [name, detail])
+            let heading = NSStackView(views: [name])
+            heading.alignment = .firstBaseline
+            heading.spacing = 9
+            if entry.isCurrent { heading.addArrangedSubview(CurrentMark()) }
+            // No second line when there is nothing for it, so the name centres.
+            let text = NSStackView(views: entry.subtitle.isEmpty ? [heading] : [heading, detail])
             text.orientation = .vertical
             text.alignment = .leading
             text.spacing = 3
@@ -516,9 +521,6 @@ extension WindowPalette: NSTableViewDataSource, NSTableViewDelegate {
             cluster.orientation = .horizontal
             cluster.alignment = .centerY
             cluster.spacing = 6
-            if entry.isCurrent {
-                cluster.addArrangedSubview(CurrentMark("Where you are now"))
-            }
             // The same mark ⌘K puts on the row. Every tab in here used to be a
             // grey terminal glyph, so the one column that says *what* is in a
             // window said it in words only, and three rows of Claude looked
@@ -554,7 +556,11 @@ extension WindowPalette: NSTableViewDataSource, NSTableViewDelegate {
         subtitle.lineBreakMode = .byTruncatingTail
         subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let text = NSStackView(views: [name, subtitle])
+        let top = NSStackView(views: [name])
+        top.alignment = .firstBaseline
+        top.spacing = 9
+        if item.isCurrent { top.addArrangedSubview(CurrentMark()) }
+        let text = NSStackView(views: [top, subtitle])
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 3
@@ -567,9 +573,6 @@ extension WindowPalette: NSTableViewDataSource, NSTableViewDelegate {
         cluster.orientation = .horizontal
         cluster.alignment = .centerY
         cluster.spacing = 6
-        if item.isCurrent {
-            cluster.addArrangedSubview(CurrentMark("Where you are now"))
-        }
 
         return PaletteRow(
             icon: IconTile(image: item.icon, symbol: "macwindow"),

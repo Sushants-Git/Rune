@@ -71,14 +71,13 @@ final class Settings {
         }
     }
 
-    /// What the pickers pick a row out with: the selected row, the caret, the
-    /// mark on the row you came from, and what a search matched.
+    /// What the pickers pick a row out with: the selected row, the caret, and
+    /// what a search matched.
     ///
     /// Grey by default. The pickers are set in the terminal's own colours, and
     /// a coloured row was the one thing in them that came from nowhere else;
-    /// green and blue are worse than arbitrary there, since a green dot on a
-    /// row already means an agent is working and a blue one means it wants
-    /// you.
+    /// blue is worse than arbitrary there, since a blue dot on a row already
+    /// means an agent has finished.
     enum Highlight: String, CaseIterable {
         case grey, clay, blue, green, purple, cyan, amber
 
@@ -94,7 +93,7 @@ final class Settings {
             }
         }
 
-        /// The ink of the caret and the mark.
+        /// The ink of the caret.
         func tint(light: Bool) -> NSColor {
             switch self {
             case .grey: light ? rgb(0.44, 0.46, 0.49) : rgb(0.60, 0.63, 0.67)

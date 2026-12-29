@@ -236,12 +236,13 @@ Every row in `⌘K` says what that workspace is doing, in words:
 | `needs approval`, `has a question`, `needs sign-in` | it is blocked on you, and on what |
 | `failed` | it stopped on an error |
 
-An agent that has stopped gets a filled capsule and, under its name, whatever it
-said: "Approve Bash: git push" is often all you need to know. One that is
-working gets a dot and plain text, so the rows that want you are the ones that
-stand out.
+Every state has one shape: words, then a mark at the row's edge. While an agent
+works the mark is three bubbling dots, in grey; once it stops it is one still
+dot in the state's colour. (Capsules for the stopped ones were tried, and two
+shapes for one thing looked like two things.) A stopped agent's row also says,
+under its name, whatever it said: "Approve Bash: git push" is often all you need.
 
-Green is working, blue is finished, orange is stuck on you, red is failed. There
+Blue is finished, orange is stuck on you, red is failed. There
 used to be only two colours, on the reasoning that "blocked on you" and
 "finished" are the same instruction. They aren't: a finished agent can wait, and
 a blocked one has stopped halfway. It was also a guess then, and agents now say
@@ -479,15 +480,14 @@ with the same rule. The indexes are built when ⌘L opens.
 
 **The highlight is grey, and it is a setting.** The pickers are drawn in the
 terminal's own colours, and the one thing in them that came from nowhere else
-was the accent: the selected row, the caret, the "where you are" dot and what a
-search matched. Grey by default, a faint wash, with Clay, Blue, Green, Purple, Cyan
+was the accent: the selected row, the caret and what a search
+matched. Grey by default, a faint wash, with Clay, Blue, Green, Purple, Cyan
 and Amber in Settings ▸ Appearance ▸ Highlight, each shown as a swatch beside
-its name. Green and blue are the two worth thinking twice about: a green dot
-on a row already means an agent is working and a blue one means it has finished.
+its name. Blue is the one worth thinking twice about: a blue dot on a row
+already means an agent has finished.
 
-**"Where you are" is a dot, not a word.** ⌘K and ⌘J marked the row you came
-from with a `current` chip — the widest thing on the row, repeating what the
-row mostly implied. It is an accent dot now, with the sentence in its tooltip.
+**"Where you are" is a word beside the name.** It was a dot at the row's edge for
+a while, next to the status dots, and read as one of them.
 And the list that does *not* hold the arrow keys draws no selection at all:
 its leftover grey bar followed the arrows down the other column and read as a
 second cursor.

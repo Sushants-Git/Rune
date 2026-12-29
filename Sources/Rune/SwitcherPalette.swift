@@ -77,8 +77,8 @@ enum PaletteStyle {
         return isLight ? NSColor(white: 0.98, alpha: 1) : Settings.Defaults.panelBackground
     }
 
-    /// The pickers' one colour: the caret, the mark on the row you came from,
-    /// and what a search matched.
+    /// The pickers' one colour: the caret and what a search
+    /// matched.
     @MainActor static var accent: NSColor { Settings.shared.highlight.tint(light: isLight) }
 
     /// The system face. The pickers are a Mac panel over a terminal, not more
@@ -721,20 +721,6 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
         stack.alignment = index == editingIndex ? .centerY : .firstBaseline
         stack.spacing = 9
 
-        // A pinned row is already at the top; the glyph says *why* it's there,
-        // which is the difference between an order you chose and one you're
-        // trying to account for.
-        if item.isPinned {
-            let mark = NSImageView()
-            mark.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")
-            mark.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
-            mark.contentTintColor = PaletteStyle.tertiaryText
-            mark.setContentHuggingPriority(.required, for: .horizontal)
-            mark.setContentCompressionResistancePriority(.required, for: .horizontal)
-            stack.addArrangedSubview(mark)
-            stack.setCustomSpacing(6, after: mark)
-        }
-
         if index == editingIndex {
             let field = NSTextField(string: item.editableName)
             field.cell = PaddedFieldCell(textCell: item.editableName)
@@ -772,6 +758,21 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
                 path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 stack.addArrangedSubview(path)
             }
+            if item.isCurrent {
+                stack.addArrangedSubview(CurrentMark("The workspace you came from"))
+            }
+            // Says *why* the row is at the top. After the name, so names line up
+            // whether or not they're pinned.
+            if item.isPinned {
+                let mark = NSImageView()
+                mark.image = NSImage(
+                    systemSymbolName: "pin.fill", accessibilityDescription: "Pinned")
+                mark.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+                mark.contentTintColor = PaletteStyle.tertiaryText
+                mark.setContentHuggingPriority(.required, for: .horizontal)
+                mark.setContentCompressionResistancePriority(.required, for: .horizontal)
+                stack.addArrangedSubview(mark)
+            }
         }
 
         // The whole reason to open this list is to find the terminal that wants
@@ -781,9 +782,6 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
         cluster.orientation = .horizontal
         cluster.alignment = .centerY
         cluster.spacing = 6
-        if let badge = ActivityBadge(item.status) {
-            cluster.addArrangedSubview(badge)
-        }
         if let text = item.badge {
             cluster.addArrangedSubview(Chip(text: text))
         }
@@ -820,8 +818,10 @@ extension SwitcherPalette: NSTableViewDataSource, NSTableViewDelegate {
         if item.detachArmed {
             cluster.addArrangedSubview(Chip(text: "Press ← again to detach", emphasised: true))
         }
-        if item.isCurrent {
-            cluster.addArrangedSubview(CurrentMark("The workspace you came from"))
+
+        // Last, so its mark is always at the row's edge.
+        if let badge = ActivityBadge(item.status) {
+            cluster.addArrangedSubview(badge)
         }
 
         // The field gets the whole row: status can wait until the name is done.
@@ -1267,31 +1267,16 @@ final class IconTile: NSView {
     }
 }
 
-/// Where you are: a filled dot in the accent, rather than the word "current".
-///
-/// The word was the widest thing on its row and repeated whatever the row
-/// already implied. A dot says the same in a glance, and the tooltip spells
-/// it out for anyone who wants it.
-final class CurrentMark: NSView {
-    init(_ hint: String = "Where you are now") {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 3.5
-        layer?.backgroundColor = PaletteStyle.accent.cgColor
+/// Where you are, as a quiet word beside the name. It was a dot at the row's
+/// edge, which is where status dots go, and it read as one more of them.
+final class CurrentMark: NSTextField {
+    convenience init(_ hint: String = "Where you are now") {
+        self.init(labelWithString: "Current")
+        font = PaletteStyle.font(ofSize: 11)
+        textColor = PaletteStyle.tertiaryText
         toolTip = hint
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel(hint)
-        translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 7),
-            heightAnchor.constraint(equalToConstant: 7),
-        ])
         setContentHuggingPriority(.required, for: .horizontal)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
+        setContentCompressionResistancePriority(.required, for: .horizontal)
     }
 }
 

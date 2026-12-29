@@ -73,6 +73,7 @@ final class TabBar: NSView {
             newButton.paint(tint: ink(0.7), resting: .clear, hover: ink(0.12))
             titleLabel.textColor = ink(0.7)
             attentionPill.ground = ground
+            titleBubbles.color = ink(0.7)
             titleDot.layer?.borderColor = ground.cgColor
             if titleMark == nil || titleMark?.isTemplate == true {
                 titleIcon.contentTintColor = ink(0.6)
@@ -93,6 +94,7 @@ final class TabBar: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let titleIcon = NSImageView()
     private let titleDot = NSView()
+    private let titleBubbles = BubblingDots()
     private let titleRow = NSStackView()
     private var titleMark: NSImage?
     private var titleActivity: Activity = .idle
@@ -182,7 +184,8 @@ final class TabBar: NSView {
         titleRow.orientation = .horizontal
         titleRow.alignment = .centerY
         titleRow.spacing = 8
-        titleRow.setViews([titleIcon, titleLabel], in: .leading)
+        titleRow.setViews([titleIcon, titleLabel, titleBubbles], in: .leading)
+        titleBubbles.isHidden = true
         titleRow.addSubview(titleDot)
         NSLayoutConstraint.activate([
             titleIcon.widthAnchor.constraint(equalToConstant: 16),
@@ -390,14 +393,9 @@ final class TabBar: NSView {
         let activity = tab?.status.activity ?? .idle
         guard activity != titleActivity else { return }
         titleActivity = activity
-        if let color = activity.color {
-            titleDot.isHidden = false
-            titleDot.layer?.backgroundColor = color.cgColor
-            if activity.pulses { Pulse.apply(to: titleDot.layer) } else { Pulse.remove(from: titleDot.layer) }
-        } else {
-            titleDot.isHidden = true
-            Pulse.remove(from: titleDot.layer)
-        }
+        titleBubbles.isHidden = activity != .working
+        titleDot.isHidden = !activity.hasStopped
+        titleDot.layer?.backgroundColor = activity.color?.cgColor
     }
 
     /// One half of the two-step: apply `changes`, animate the layout they imply,
@@ -790,7 +788,7 @@ private final class TabChip: NSView {
     }
 
     private func showContents(_ visible: Bool) {
-        for view in [icon, label, closeButton, dot] as [NSView] {
+        for view in [icon, label, closeButton, dot, bubbles] as [NSView] {
             if visible {
                 view.animator().alphaValue = 1
             } else {
@@ -827,6 +825,7 @@ private final class TabChip: NSView {
     private let shape = CAShapeLayer()
     private let icon = NSImageView()
     private let dot = NSView()
+    private let bubbles = BubblingDots()
     private let label = NSTextField(labelWithString: "")
     /// How far the hover shape is held inside the tab's body, and — two points
     /// further in — where the close button's own circle sits. Both come from
@@ -909,6 +908,9 @@ private final class TabChip: NSView {
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
 
+        bubbles.isHidden = true
+        addSubview(bubbles)
+
         closeButton.action = { [weak self] in self?.onClose?() }
         closeButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(closeButton)
@@ -933,6 +935,9 @@ private final class TabChip: NSView {
 
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
             label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: line),
+
+            bubbles.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
+            bubbles.centerYAnchor.constraint(equalTo: label.centerYAnchor),
 
             divider.trailingAnchor.constraint(equalTo: trailingAnchor),
             divider.centerYAnchor.constraint(equalTo: centerYAnchor, constant: line),
@@ -988,6 +993,17 @@ private final class TabChip: NSView {
             }
         }
         if label.isHidden != !title { label.isHidden = !title }
+        // Bubbles after the title while it works. A tab too narrow for a title
+        // has no room for them either, and makes do with the badge.
+        let bubbling = title && activity == .working
+        if bubbles.isHidden == bubbling {
+            bubbles.isHidden = !bubbling
+            let room = bubbling ? BubblingDots.width + 8 : 0
+            titleToClose.constant = -4 - room
+            titleToEdge.constant = -8 - room
+        }
+        let badged = activity.hasStopped || (activity == .working && !title)
+        if dot.isHidden == badged { dot.isHidden = !badged }
         // Centred only when it is alone in the tab: with a close button beside
         // it, a centred mark would sit under the button's hover.
         let centred = !title && !close
@@ -1020,18 +1036,13 @@ private final class TabChip: NSView {
 
         if activity != status.activity {
             activity = status.activity
-            if let color = status.activity.color {
-                dot.isHidden = false
-                dot.layer?.backgroundColor = color.cgColor
-                if status.activity.pulses {
-                    Pulse.apply(to: dot.layer)
-                } else {
-                    Pulse.remove(from: dot.layer)
-                }
+            dot.layer?.backgroundColor = status.activity.color?.cgColor
+            if status.activity.pulses {
+                Pulse.apply(to: dot.layer)
             } else {
-                dot.isHidden = true
                 Pulse.remove(from: dot.layer)
             }
+            needsLayout = true
         }
 
         // The tooltip is where the detail goes: there is no room for words in
@@ -1162,6 +1173,7 @@ private final class TabChip: NSView {
         // Ringed in the colour behind it, so the badge reads as sitting on the
         // icon rather than as a blot touching it.
         dot.layer?.borderColor = surface.cgColor
+        bubbles.color = ink(isActive ? 0.7 : 0.5)
         divider.layer?.backgroundColor = Chrome.ink(over: ground)(0.16).cgColor
         // The active tab's flares reach over its neighbours' edges, so it has
         // to be drawn above them.
