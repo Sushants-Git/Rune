@@ -9,11 +9,15 @@ case "$MODE" in Debug|ReleaseSafe|ReleaseFast|ReleaseSmall) ;; *) echo "error: i
 case "$TARGET" in native|universal) ;; *) echo "error: invalid TARGET" >&2; exit 1 ;; esac
 PIN="$(cat "$REPO_ROOT/GHOSTTY_COMMIT")"
 [[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || { echo "error: invalid GHOSTTY_COMMIT" >&2; exit 1; }
-[ "$(git -C "$GHOSTTY_DIR" rev-parse HEAD)" = "$PIN" ] || { echo "error: stale Ghostty checkout; run scripts/fetch-ghostty.sh" >&2; exit 1; }
+PATCH_ID="$(cat "$REPO_ROOT"/patches/ghostty-*.patch | shasum -a 256 | cut -d ' ' -f 1)"
+[ "$(git -C "$GHOSTTY_DIR" log -1 --format='%P %s')" = "$PIN rune patches $PATCH_ID" ] || { echo "error: stale Ghostty checkout; run scripts/fetch-ghostty.sh" >&2; exit 1; }
 [ -z "$(git -C "$GHOSTTY_DIR" status --porcelain --untracked-files=normal)" ] || { echo "error: dirty Ghostty checkout" >&2; exit 1; }
 ZIG_VERSION="$(zig version)"
 REQUIRED_ZIG="$(sed -n 's/.*\.minimum_zig_version = "\([^"]*\)".*/\1/p' "$GHOSTTY_DIR/build.zig.zon")"
-[ -n "$REQUIRED_ZIG" ] && [ "$ZIG_VERSION" = "$REQUIRED_ZIG" ] || { echo "error: expected Zig $REQUIRED_ZIG, found $ZIG_VERSION" >&2; exit 1; }
+# Same rule as ghostty's own build: the minor version exactly, any later patch.
+[ -n "$REQUIRED_ZIG" ] && [ "${ZIG_VERSION%.*}" = "${REQUIRED_ZIG%.*}" ] &&
+  [ "${ZIG_VERSION##*.}" -ge "${REQUIRED_ZIG##*.}" ] 2>/dev/null ||
+  { echo "error: expected Zig $REQUIRED_ZIG or a later patch of it, found $ZIG_VERSION" >&2; exit 1; }
 
 # Resolve Metal identically on cache lookup and build, including Xcode 26's component.
 if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
@@ -30,7 +34,7 @@ INFO="$(
   # The cryptex mount path is random per machine, not compiler identity.
   printf '%s\n' "$XCODE" "$SDK_VERSION" "$SDK_BUILD" "$METAL"
   cd "$REPO_ROOT"
-  shasum -a 256 GHOSTTY_COMMIT scripts/fetch-ghostty.sh scripts/build-libghostty.sh scripts/ghostty-provenance.sh
+  shasum -a 256 GHOSTTY_COMMIT patches/ghostty-*.patch scripts/fetch-ghostty.sh scripts/build-libghostty.sh scripts/ghostty-provenance.sh
 )"
 if [ "${1:-}" = --check ]; then
   [ -f "$GHOSTTY_DIR/zig-out/rune-build-info" ] &&

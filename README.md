@@ -135,17 +135,12 @@ Transcript search runs on [fff](https://github.com/dmtrKovalenko/fff).
 ```sh
 rune                       # open Rune, or bring it to the front
 rune <directory>           # open a workspace there
-rune install-opencode-hook # teach opencode to report what it's doing
 rune --version
 ```
 
-`install-opencode-hook` writes `~/.config/opencode/plugin/rune.js` and adds it
-to the `plugin` list in `opencode.json`, editing that file rather than replacing
-it. Restart any running opencode session to pick it up.
-
 ## Build
 
-Needs macOS 13+, Zig 0.16.0 (`brew install zig`) and Xcode.
+Needs macOS 13+, Zig 0.17 (`brew install zig`) and Xcode.
 
 ```sh
 git clone https://github.com/Sushants-Git/Rune.git && cd Rune

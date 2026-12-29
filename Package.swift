@@ -22,7 +22,7 @@ let package = Package(
                 // provide the platform frameworks it renders and speaks to.
                 .linkedLibrary("c++"),
                 // opencode keeps its sessions in a SQLite database; see
-                // OpenCodeStore in AgentSession.swift.
+                // AgentHistory.swift.
                 .linkedLibrary("sqlite3"),
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),

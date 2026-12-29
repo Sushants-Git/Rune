@@ -352,9 +352,7 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
         guard !surfaces.isEmpty else { return }
 
         let probes = surfaces.map { surface in
-            AgentProbe(
-                surface: surface.id, pid: surface.foregroundPID,
-                directory: surface.workingDirectory, title: surface.title)
+            AgentProbe(surface: surface.id, pid: surface.foregroundPID)
         }
 
         isPolling = true
@@ -414,10 +412,11 @@ final class TerminalController: NSWindowController, NSWindowDelegate {
             // ignoring what the second press was for.
             if workspace.bell == .once { workspace.bell = .off }
 
-            let detail = workspace.status.detail
+            let status = workspace.status
+            let said = [status.headline, status.detail].compactMap { $0 }.joined(separator: ": ")
             Notify.post(
                 title: workspace.title,
-                body: detail?.isEmpty == false ? detail! : "Finished. It's your turn.",
+                body: said.isEmpty ? "Finished. It's your turn." : said,
                 workspace: workspace.id)
 
             // The row's bell has to go out at the same moment, and the switcher

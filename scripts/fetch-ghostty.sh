@@ -22,9 +22,21 @@ if git -C "$GHOSTTY_DIR" rev-parse --verify HEAD >/dev/null 2>&1 &&
   exit 1
 fi
 
-if [ "$(git -C "$GHOSTTY_DIR" rev-parse --verify HEAD 2>/dev/null || true)" != "$GHOSTTY_REF" ]; then
+# Rune's patches ride on the pin as one commit whose message names the patch
+# contents, so the build scripts can tell a patched checkout from a stale one.
+PATCH_ID="$(cat "$REPO_ROOT"/patches/ghostty-*.patch | shasum -a 256 | cut -d ' ' -f 1)"
+if [ "$(git -C "$GHOSTTY_DIR" rev-parse --verify --quiet HEAD^ || true)" = "$GHOSTTY_REF" ] &&
+   [ "$(git -C "$GHOSTTY_DIR" log -1 --format=%s)" = "rune patches $PATCH_ID" ]; then
+  echo "ghostty already at $GHOSTTY_REF with Rune's patches"
+  exit 0
+fi
+
+if ! git -C "$GHOSTTY_DIR" cat-file -e "$GHOSTTY_REF^{commit}" 2>/dev/null; then
   git -C "$GHOSTTY_DIR" fetch --no-tags --depth 1 "$GHOSTTY_URL" "$GHOSTTY_REF"
 fi
 git -C "$GHOSTTY_DIR" checkout --detach "$GHOSTTY_REF"
+git -C "$GHOSTTY_DIR" apply --index "$REPO_ROOT"/patches/ghostty-*.patch
+git -C "$GHOSTTY_DIR" -c user.name=rune -c user.email=rune@localhost -c commit.gpgsign=false \
+  -c core.hooksPath=/dev/null commit --quiet --message "rune patches $PATCH_ID"
 
-echo "ghostty checked out at $GHOSTTY_REF"
+echo "ghostty checked out at $GHOSTTY_REF with Rune's patches"
