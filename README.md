@@ -55,9 +55,30 @@ doesn't: there is nothing to tell apart, so it keeps the row.
 
 Every row says what its agent is doing — Claude Code, Codex, opencode and pi —
 `working` with a clock, `your turn` when it stops, nothing when there's nothing
-worth saying. If you'd rather not watch
+worth saying. When an agent is stuck it says on what: `needs approval`,
+`has a question`, `needs sign-in` or `failed`, with the agent's own message in
+the tooltip and in the notification. If you'd rather not watch
 the list, arm a row with `→` and go do something else. Rune tells you when that
 one finishes.
+
+## How it knows
+
+Agents tell it. Claude Code, Codex, opencode and pi each report their state
+over [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status),
+the Program Status Protocol, and Rune listens. Nothing is worked out from log
+files, there are no hooks or plugins to install, and a status lands on the
+terminal it belongs to the moment it changes.
+
+It isn't only for agents. Anything that can print can report:
+
+```sh
+printf '\033]7501;state=working\033\\'; make; printf '\033]7501;state=done\033\\'
+```
+
+Two limits:
+
+- An agent too old to send OSC 7501 shows its icon and no status.
+- tmux swallows the sequence, so inside tmux only Claude Code shows status.
 
 ## Keys
 
